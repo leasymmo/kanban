@@ -3,6 +3,7 @@ import { Question, SprintMeetingSummary, Task, User } from '../types';
 import { hasFinalDecision } from '../utils/questions';
 import { ensureWhiteTextContrast } from '../utils/color';
 import { Plus, UserPlus } from 'lucide-react';
+import { Avatar } from './ui';
 
 export interface MeetingControlDockProps {
   users: User[];
@@ -89,14 +90,16 @@ const DockUserAnchorButton: React.FC<{
         : 'hover:bg-[var(--cdh-surface-control)] opacity-90 hover:opacity-100'
     }`}
   >
-    <span
-      className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs text-white shadow-xs ring-1 ring-white/30 transition-transform motion-reduce:transition-none ${
+    <Avatar
+      initials={user.initials}
+      name={user.name}
+      color={ensureWhiteTextContrast(user.avatar_color, '#4B5563')}
+      src={user.avatar_url}
+      size="md"
+      className={`text-xs font-bold ring-white/30 transition-transform motion-reduce:transition-none ${
         isActive ? 'scale-105' : 'group-hover:scale-105'
       }`}
-      style={{ backgroundColor: ensureWhiteTextContrast(user.avatar_color, '#4B5563') }}
-    >
-      {user.initials}
-    </span>
+    />
 
     <DockTooltip>
       <span>{user.name}</span>

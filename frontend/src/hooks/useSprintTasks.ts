@@ -192,6 +192,9 @@ export function useSprintTasks({
               assigned_to_color: nextAssigned
                 ? assignee?.avatar_color ?? t.assigned_to_color
                 : undefined,
+              assigned_to_avatar_url: nextAssigned
+                ? assignee?.avatar_url ?? t.assigned_to_avatar_url
+                : undefined,
               property_id: nextPropId,
               property_name: nextPropId ? prop?.name ?? t.property_name : undefined,
               property_color: nextPropId ? prop?.color ?? t.property_color : undefined,
@@ -228,6 +231,7 @@ export function useSprintTasks({
               assigned_to_name: assignee?.name,
               assigned_to_initials: assignee?.initials,
               assigned_to_color: assignee?.avatar_color,
+              assigned_to_avatar_url: assignee?.avatar_url,
               created_by: currentUser?.id || 1,
               property_id: propId,
               property_name: prop?.name,
@@ -410,6 +414,7 @@ export function useSprintTasks({
         assigned_to_name: targetUser?.name,
         assigned_to_initials: targetUser?.initials,
         assigned_to_color: targetUser?.avatar_color,
+        assigned_to_avatar_url: targetUser?.avatar_url,
       }));
       scheduleTaskMotionFeedback({
         taskId,

@@ -56,6 +56,7 @@ export function useSprintQuestions({
           user_name: targetUser?.name,
           user_initials: targetUser?.initials,
           user_color: targetUser?.avatar_color,
+          user_avatar_url: targetUser?.avatar_url,
           created_by: currentUser?.id || 1,
           title: data.title,
           details: data.details,
@@ -86,6 +87,7 @@ export function useSprintQuestions({
               user_name: reassignedUser.name,
               user_initials: reassignedUser.initials,
               user_color: reassignedUser.avatar_color,
+              user_avatar_url: reassignedUser.avatar_url,
             }
           : {}),
       }));
