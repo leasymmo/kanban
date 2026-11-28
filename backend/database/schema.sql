@@ -28,6 +28,7 @@ CREATE TABLE `users` (
   `role` ENUM('admin', 'write', 'read') NOT NULL DEFAULT 'write',
   `avatar_color` VARCHAR(20) DEFAULT '#2563EB',
   `initials` VARCHAR(4) NOT NULL,
+  `avatar_url` VARCHAR(255) NULL DEFAULT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

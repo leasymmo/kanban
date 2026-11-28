@@ -124,6 +124,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ users, onLoginSuccess, onL
                           initials={u.initials}
                           name={u.name}
                           color={u.avatar_color}
+                          src={u.avatar_url}
                           size="md"
                         />
                         <div className="min-w-0 flex-1">

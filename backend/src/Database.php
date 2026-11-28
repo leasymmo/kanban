@@ -78,7 +78,7 @@ class Database {
                 ");
             }
 
-            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'])) {
+            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'], $appliedVersions['v14_user_avatar'])) {
                 return;
             }
 
@@ -497,6 +497,30 @@ class Database {
                     }
                 }
                 $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v13_pagination_indexes']);
+            }
+
+            if (!isset($appliedVersions['v14_user_avatar'])) {
+                $driver = (string)$db->getAttribute(PDO::ATTR_DRIVER_NAME);
+                $hasAvatarUrl = false;
+                if ($driver === 'sqlite') {
+                    $cols = $db->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_ASSOC);
+                    foreach ($cols as $col) {
+                        if (($col['name'] ?? '') === 'avatar_url') {
+                            $hasAvatarUrl = true;
+                            break;
+                        }
+                    }
+                    if (!$hasAvatarUrl) {
+                        $db->exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NULL DEFAULT NULL");
+                    }
+                    $db->prepare("INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v14_user_avatar']);
+                } else {
+                    $cols = $db->query("SHOW COLUMNS FROM users LIKE 'avatar_url'")->fetchAll();
+                    if (empty($cols)) {
+                        $db->exec("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NULL DEFAULT NULL AFTER initials");
+                    }
+                    $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v14_user_avatar']);
+                }
             }
         } catch (\Throwable $e) {
             error_log('Database::migrateSchema error: ' . $e->getMessage());

@@ -163,7 +163,7 @@ const ActionPlanTaskCard: React.FC<ActionPlanTaskCardProps> = React.memo(({
                   className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 min-h-[32px] rounded-full text-xs font-semibold bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] border border-[var(--cdh-border-hairline)] text-[var(--cdh-text-primary)] transition-all active:scale-95 cursor-pointer"
                   title={`Attribuer à ${u.name}`}
                 >
-                  <Avatar initials={u.initials} color={ensureWhiteTextContrast(u.avatar_color)} size="xs" />
+                  <Avatar initials={u.initials} color={ensureWhiteTextContrast(u.avatar_color)} src={u.avatar_url} size="xs" />
                   <span>{u.name.split(' ')[0]}</span>
                 </button>
               ))}
@@ -209,6 +209,7 @@ const ActionPlanTaskCard: React.FC<ActionPlanTaskCardProps> = React.memo(({
                 <Avatar
                   initials={other.initials}
                   color={ensureWhiteTextContrast(other.avatar_color)}
+                  src={other.avatar_url}
                   size="xs"
                 />
                 <span>{other.name.split(' ')[0]}</span>
@@ -311,7 +312,12 @@ export const MeetingActionPlanStep: React.FC<MeetingActionPlanStepProps> = ({
             key={u.id}
             sectionId={`meeting-section-unassigned-${u.id}`}
             dataAnchor={String(u.id)}
-            avatar={{ name: u.name, initials: u.initials, color: u.avatar_color }}
+            avatar={{
+              name: u.name,
+              initials: u.initials,
+              color: u.avatar_color,
+              src: u.avatar_url,
+            }}
             title={u.name}
             subtitle={
               userPending.length === 0

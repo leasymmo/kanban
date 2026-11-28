@@ -59,6 +59,9 @@ const QuestionModal = React.lazy(() =>
 const AdminPanelModal = React.lazy(() =>
   import('./components/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal }))
 );
+const SettingsModal = React.lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
 
 function sortProperties(list: Property[]): Property[] {
   return [...list].sort(
@@ -150,6 +153,7 @@ export const App: React.FC = () => {
   const [taskModalCreationSource, setTaskModalCreationSource] = useState<'tasks' | 'meeting'>('tasks');
   const [isCloseSprintModalOpen, setIsCloseSprintModalOpen] = useState(false);
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMeetingQuickModalOpen, setIsMeetingQuickModalOpen] = useState(false);
   const [editingPendingTask, setEditingPendingTask] = useState<Task | null>(null);
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
@@ -448,6 +452,7 @@ export const App: React.FC = () => {
     setEditingTask(null);
     setIsCloseSprintModalOpen(false);
     setIsAdminPanelOpen(false);
+    setIsSettingsOpen(false);
     setIsMeetingQuickModalOpen(false);
     setEditingPendingTask(null);
     setIsQuestionModalOpen(false);
@@ -744,6 +749,7 @@ export const App: React.FC = () => {
         isCloseSprintModalOpen ||
         isMeetingQuickModalOpen ||
         (isAdminPanelOpen && currentUser.role === 'admin') ||
+        isSettingsOpen ||
         isQuestionModalOpen ||
         !!document.querySelector('[role="dialog"], [role="alertdialog"]');
       if (hasModalOpen) return;
@@ -823,6 +829,7 @@ export const App: React.FC = () => {
     isCloseSprintModalOpen,
     isMeetingQuickModalOpen,
     isAdminPanelOpen,
+    isSettingsOpen,
     isQuestionModalOpen,
     clearCrossTabTimer,
     openCreateTaskModal,
@@ -877,6 +884,7 @@ export const App: React.FC = () => {
     isCloseSprintModalOpen ||
     isMeetingQuickModalOpen ||
     (isAdminPanelOpen && currentUser?.role === 'admin') ||
+    isSettingsOpen ||
     isQuestionModalOpen;
 
   if (isLoading && !currentUser) {
@@ -918,6 +926,7 @@ export const App: React.FC = () => {
         onChangeTab={handleChangeTab}
         onLogout={handleLogout}
         onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -1250,6 +1259,23 @@ export const App: React.FC = () => {
             onPropertiesReordered={(orderedProps) => {
               setProperties(orderedProps);
               showSuccessToast('Ordre des hébergements mis à jour.');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {isSettingsOpen && currentUser && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            isOpen
+            onClose={() => setIsSettingsOpen(false)}
+            currentUser={currentUser}
+            onUserUpdated={(updatedUser) => {
+              setCurrentUser(updatedUser);
+              setAllUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+              if (currentSprintId) {
+                loadSprintDetails(currentSprintId);
+              }
             }}
           />
         </Suspense>

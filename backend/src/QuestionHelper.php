@@ -36,7 +36,8 @@ class QuestionHelper
             SELECT a.id, a.question_id, a.user_id, a.content, a.created_at, a.updated_at,
                    COALESCE(u.name, 'Ancien associé') AS user_name,
                    COALESCE(u.initials, '?') AS user_initials,
-                   COALESCE(u.avatar_color, '#64748B') AS user_color
+                   COALESCE(u.avatar_color, '#64748B') AS user_color,
+                   u.avatar_url AS user_avatar_url
             FROM question_answers a
             LEFT JOIN users u ON u.id = a.user_id
             WHERE a.question_id IN ({$inClause})

@@ -121,6 +121,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
                   <Avatar
                     initials={q.user_initials || '?'}
                     color={q.user_color || '#64748B'}
+                    src={q.user_avatar_url}
                     size="xs"
                   />
                   <span>{q.user_name || 'Ancien associé'}</span>
@@ -207,6 +208,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
                           <Avatar
                             initials={ans.user_initials || '?'}
                             color={ans.user_color || '#4F46E5'}
+                            src={ans.user_avatar_url}
                             size="xs"
                           />
                           <span className="font-bold text-[var(--cdh-text-primary)]">

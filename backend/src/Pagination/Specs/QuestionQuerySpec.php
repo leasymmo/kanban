@@ -161,6 +161,7 @@ final class QuestionQuerySpec
             COALESCE(u.name, 'Ancien associé') AS user_name,
             COALESCE(u.initials, '?') AS user_initials,
             COALESCE(u.avatar_color, '#64748B') AS user_color,
+            u.avatar_url AS user_avatar_url,
             COALESCE(uc.name, 'Ancien associé') AS created_by_name
         ";
 
@@ -217,6 +218,7 @@ final class QuestionQuerySpec
                    COALESCE(u.name, 'Ancien associé') AS user_name,
                    COALESCE(u.initials, '?') AS user_initials,
                    COALESCE(u.avatar_color, '#64748B') AS user_color,
+                   u.avatar_url AS user_avatar_url,
                    COALESCE(uc.name, 'Ancien associé') AS created_by_name
             FROM questions q
             LEFT JOIN users u ON u.id = q.user_id

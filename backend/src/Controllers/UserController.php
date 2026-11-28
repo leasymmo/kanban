@@ -6,6 +6,7 @@ use App\Database;
 use App\Response;
 use App\Auth;
 use App\Request;
+use App\Services\AvatarService;
 use PDO;
 
 class UserController {
@@ -15,7 +16,7 @@ class UserController {
     public static function fetchUsersList(PDO $db, ?array $currentUser): array {
         if (!$currentUser) {
             $stmt = $db->query("
-                SELECT id, name, avatar_color, initials
+                SELECT id, name, avatar_color, initials, avatar_url
                 FROM users
                 ORDER BY id ASC
             ");
@@ -23,7 +24,7 @@ class UserController {
         }
 
         $stmt = $db->query("
-            SELECT id, name, email, role, avatar_color, initials, created_at
+            SELECT id, name, email, role, avatar_color, initials, avatar_url, created_at
             FROM users
             ORDER BY id ASC
         ");
@@ -118,7 +119,8 @@ class UserController {
                 'email' => $email,
                 'role' => $role,
                 'avatar_color' => $avatarColor,
-                'initials' => $initials
+                'initials' => $initials,
+                'avatar_url' => null
             ]
         ], 201);
     }
@@ -231,7 +233,8 @@ class UserController {
                 'email' => $email,
                 'role' => $role,
                 'avatar_color' => $avatarColor,
-                'initials' => $initials
+                'initials' => $initials,
+                'avatar_url' => $targetUser['avatar_url'] ?? null
             ]
         ]);
     }
@@ -281,6 +284,8 @@ class UserController {
 
             $db->commit();
 
+            AvatarService::deleteStoredAvatar($targetUser['avatar_url'] ?? null);
+
             Response::json([
                 'success' => true,
                 'message' => "L'utilisateur {$targetUser['name']} a été supprimé avec succès."
@@ -292,5 +297,86 @@ class UserController {
             error_log('Erreur UserController::delete : ' . $e->getMessage());
             Response::error('Erreur interne lors de la suppression de l\'utilisateur.', 500);
         }
+    }
+
+    /**
+     * POST /api/users/me/avatar
+     * Téléverse, compresse (128x128 WebP) et enregistre l'avatar personnel de l'utilisateur connecté.
+     */
+    public function uploadMyAvatar(): void {
+        $currentUser = Auth::requireAuth();
+        $userId = (int)$currentUser['id'];
+
+        if (empty($_FILES['avatar']) || !is_array($_FILES['avatar'])) {
+            Response::error('Aucune image fournie dans le champ « avatar ».', 400);
+        }
+
+        $previousUrl = isset($currentUser['avatar_url']) ? (string)$currentUser['avatar_url'] : null;
+
+        try {
+            $newAvatarUrl = AvatarService::processAndStore($userId, $_FILES['avatar']);
+        } catch (\RuntimeException $e) {
+            $code = (int)$e->getCode();
+            $status = ($code >= 400 && $code < 600) ? $code : 400;
+            Response::error($e->getMessage(), $status);
+        } catch (\Throwable $e) {
+            error_log('Erreur UserController::uploadMyAvatar processing : ' . $e->getMessage());
+            Response::error('Erreur lors du traitement de l\'image.', 500);
+        }
+
+        $db = Database::getConnection();
+        try {
+            $stmt = $db->prepare("UPDATE users SET avatar_url = ? WHERE id = ?");
+            $stmt->execute([$newAvatarUrl, $userId]);
+        } catch (\Throwable $e) {
+            // Nettoyer le fichier fraîchement écrit si la mise à jour SQL échoue
+            AvatarService::deleteStoredAvatar($newAvatarUrl);
+            error_log('Erreur UserController::uploadMyAvatar DB : ' . $e->getMessage());
+            Response::error('Impossible d\'enregistrer l\'avatar en base de données.', 500);
+        }
+
+        if ($previousUrl !== null && $previousUrl !== '' && $previousUrl !== $newAvatarUrl) {
+            AvatarService::deleteStoredAvatar($previousUrl);
+        }
+
+        $currentUser['avatar_url'] = $newAvatarUrl;
+
+        Response::json([
+            'success' => true,
+            'message' => 'Avatar mis à jour avec succès.',
+            'avatar_url' => $newAvatarUrl,
+            'user' => $currentUser,
+        ]);
+    }
+
+    /**
+     * DELETE /api/users/me/avatar
+     * Supprime l'avatar photo personnel et rétablit l'avatar à initiales.
+     */
+    public function deleteMyAvatar(): void {
+        $currentUser = Auth::requireAuth();
+        $userId = (int)$currentUser['id'];
+        $previousUrl = isset($currentUser['avatar_url']) ? (string)$currentUser['avatar_url'] : null;
+
+        $db = Database::getConnection();
+        try {
+            $stmt = $db->prepare("UPDATE users SET avatar_url = NULL WHERE id = ?");
+            $stmt->execute([$userId]);
+        } catch (\Throwable $e) {
+            error_log('Erreur UserController::deleteMyAvatar DB : ' . $e->getMessage());
+            Response::error('Impossible de supprimer l\'avatar.', 500);
+        }
+
+        if ($previousUrl !== null && $previousUrl !== '') {
+            AvatarService::deleteStoredAvatar($previousUrl);
+        }
+
+        $currentUser['avatar_url'] = null;
+
+        Response::json([
+            'success' => true,
+            'message' => 'Avatar supprimé. Les initiales sont rétablies.',
+            'user' => $currentUser,
+        ]);
     }
 }

@@ -24,6 +24,7 @@ export interface TaskMetaBarProps {
     name?: string | null;
     initials?: string | null;
     color?: string | null;
+    avatarUrl?: string | null;
   };
   status: TaskStatus;
   onChangeStatus: (status: TaskStatus) => void;
@@ -94,12 +95,14 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
         name: selectedUser.name,
         initials: selectedUser.initials,
         color: selectedUser.avatar_color,
+        avatarUrl: selectedUser.avatar_url,
       }
     : assignedTo && fallbackAssignee?.initials
       ? {
           name: fallbackAssignee.name || 'Associé',
           initials: fallbackAssignee.initials,
           color: fallbackAssignee.color || '#4B5563',
+          avatarUrl: fallbackAssignee.avatarUrl,
         }
       : null;
 
@@ -142,6 +145,7 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
               initials={resolvedAssignee.initials}
               name={resolvedAssignee.name}
               color={resolvedAssignee.color}
+              src={resolvedAssignee.avatarUrl}
               size={size === 'sm' ? 'xs' : 'sm'}
             />
           ) : (
@@ -283,7 +287,7 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0">
-                          <Avatar initials={u.initials} color={u.avatar_color} size="xs" />
+                          <Avatar initials={u.initials} color={u.avatar_color} src={u.avatar_url} size="xs" />
                           <span className="truncate">{u.name}</span>
                         </span>
                         {isSelected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />}

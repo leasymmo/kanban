@@ -249,6 +249,7 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
                       <Avatar
                         initials={ans.user_initials || '?'}
                         color={ensureWhiteTextContrast(ans.user_color, '#4F46E5')}
+                        src={ans.user_avatar_url}
                         size="xs"
                       />
                       <span>{ans.user_name} :</span>
@@ -468,7 +469,12 @@ export const MeetingQuestionsStep: React.FC<MeetingQuestionsStepProps> = ({
             key={user.id}
             sectionId={`meeting-section-questions-${user.id}`}
             dataAnchor={String(user.id)}
-            avatar={{ name: user.name, initials: user.initials, color: user.avatar_color }}
+            avatar={{
+              name: user.name,
+              initials: user.initials,
+              color: user.avatar_color,
+              src: user.avatar_url,
+            }}
             title={user.name}
             subtitle={
               userQuestions.length === 0

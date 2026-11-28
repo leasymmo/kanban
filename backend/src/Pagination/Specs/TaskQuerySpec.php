@@ -336,7 +336,7 @@ final class TaskQuerySpec
             st.sprint_id, st.status, st.assigned_to, st.position,
             st.is_unplanned, st.is_starred, st.is_new,
             p.name AS property_name, p.color AS property_color, p.code AS property_code,
-            ua.name AS assigned_to_name, ua.initials AS assigned_to_initials, ua.avatar_color AS assigned_to_color,
+            ua.name AS assigned_to_name, ua.initials AS assigned_to_initials, ua.avatar_color AS assigned_to_color, ua.avatar_url AS assigned_to_avatar_url,
             COALESCE(uc.name, 'Ancien associé') AS created_by_name,
             COALESCE(uc.initials, '?') AS created_by_initials
         ";
@@ -482,7 +482,7 @@ final class TaskQuerySpec
                    st.sprint_id, st.status, st.assigned_to, st.position,
                    st.is_unplanned, st.is_starred, st.is_new,
                    p.name AS property_name, p.color AS property_color, p.code AS property_code,
-                   ua.name AS assigned_to_name, ua.initials AS assigned_to_initials, ua.avatar_color AS assigned_to_color,
+                   ua.name AS assigned_to_name, ua.initials AS assigned_to_initials, ua.avatar_color AS assigned_to_color, ua.avatar_url AS assigned_to_avatar_url,
                    COALESCE(uc.name, 'Ancien associé') AS created_by_name,
                    COALESCE(uc.initials, '?') AS created_by_initials
             FROM sprint_tasks st

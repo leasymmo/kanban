@@ -7,6 +7,7 @@ export interface User {
   role: UserRole;
   avatar_color: string;
   initials: string;
+  avatar_url?: string | null;
 }
 
 export interface Property {
@@ -42,6 +43,7 @@ export interface Task {
   assigned_to_name?: string;
   assigned_to_initials?: string;
   assigned_to_color?: string;
+  assigned_to_avatar_url?: string | null;
   created_by: number;
   created_by_name?: string;
   created_by_initials?: string;
@@ -85,6 +87,7 @@ export interface QuestionAnswer {
   user_name?: string;
   user_initials?: string;
   user_color?: string;
+  user_avatar_url?: string | null;
   content: string;
   created_at: string;
   can_edit?: boolean;
@@ -98,6 +101,7 @@ export interface Question {
   user_name?: string;
   user_initials?: string;
   user_color?: string;
+  user_avatar_url?: string | null;
   created_by: number;
   created_by_name?: string;
   created_at?: string;

@@ -293,6 +293,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                   initials={u.initials}
                   name={u.name}
                   color={u.avatar_color || '#2563EB'}
+                  src={u.avatar_url}
                   size="lg"
                 />
 

@@ -363,6 +363,7 @@ class QuestionController {
                 'user_name' => $currentUser['name'],
                 'user_initials' => $currentUser['initials'],
                 'user_color' => $currentUser['avatar_color'],
+                'user_avatar_url' => $currentUser['avatar_url'] ?? null,
                 'content' => $content,
                 'created_at' => date('Y-m-d H:i:s'),
                 'can_edit' => true,

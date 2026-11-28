@@ -89,6 +89,7 @@ export const AssigneeFilterDropdown: React.FC<AssigneeFilterDropdownProps> = Rea
           <Avatar
             initials={selectedOther.initials}
             color={ensureWhiteTextContrast(selectedOther.avatar_color)}
+            src={selectedOther.avatar_url}
             size="xs"
           />
         );
@@ -263,7 +264,7 @@ export const AssigneeFilterDropdown: React.FC<AssigneeFilterDropdownProps> = Rea
                           }`}
                         >
                           <span className="flex items-center gap-2.5 min-w-0">
-                            <Avatar initials={u.initials} color={avatarBg} size="sm" />
+                            <Avatar initials={u.initials} color={avatarBg} src={u.avatar_url} size="sm" />
                             <span className="truncate">{u.name}</span>
                           </span>
                           <span className="flex items-center gap-1.5 shrink-0">

@@ -111,7 +111,7 @@ class Auth {
 
         // Compatibilité descendante : accepte le hash SHA-256 (nouveaux tokens) et l'ancien format brut
         $stmt = $db->prepare("
-            SELECT u.id, u.name, u.email, u.role, u.avatar_color, u.initials
+            SELECT u.id, u.name, u.email, u.role, u.avatar_color, u.initials, u.avatar_url
             FROM user_sessions s
             JOIN users u ON u.id = s.user_id
             WHERE (s.token = ? OR s.token = ?) AND s.expires_at > NOW()

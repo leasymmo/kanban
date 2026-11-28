@@ -9,6 +9,7 @@ interface MeetingSectionShellProps {
     name: string;
     initials: string;
     color?: string | null;
+    src?: string | null;
   };
   customIcon?: React.ReactNode;
   title: string;
@@ -51,6 +52,7 @@ export const MeetingSectionShell: React.FC<MeetingSectionShellProps> = ({
               initials={avatar.initials}
               name={avatar.name}
               color={ensureWhiteTextContrast(avatar.color, '#4B5563')}
+              src={avatar.src}
               size="md"
               className="w-10 h-10 text-sm"
             />

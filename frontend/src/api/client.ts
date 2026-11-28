@@ -71,7 +71,11 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
-  if (options.body !== undefined && !headers.has('Content-Type')) {
+  if (
+    options.body !== undefined &&
+    !(options.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
     headers.set('Content-Type', 'application/json');
   }
   headers.set('X-Requested-With', 'XMLHttpRequest');
@@ -451,6 +455,31 @@ export const api = {
     }>(`/questions/${questionId}/decision`, {
       method: 'POST',
       body: JSON.stringify({ final_answer: finalAnswer })
+    });
+  },
+
+  // Profil personnel (avatar)
+  async uploadMyAvatar(imageBlob: Blob, filename = 'avatar.webp') {
+    const formData = new FormData();
+    formData.append('avatar', imageBlob, filename);
+    return request<{
+      success: boolean;
+      message: string;
+      user: User;
+      avatar_url: string;
+    }>('/users/me/avatar', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  async deleteMyAvatar() {
+    return request<{
+      success: boolean;
+      message: string;
+      user: User;
+    }>('/users/me/avatar', {
+      method: 'DELETE',
     });
   }
 };

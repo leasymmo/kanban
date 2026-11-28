@@ -307,6 +307,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
                   <Avatar
                     initials={u.initials}
                     color={avatarBg}
+                    src={u.avatar_url}
                     size="xs"
                     className={isSelected ? 'ring-white/40' : ''}
                   />

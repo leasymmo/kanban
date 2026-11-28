@@ -264,6 +264,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
                         <Avatar
                           initials={animator.initials}
                           color={ensureWhiteTextContrast(animator.avatar_color)}
+                          src={animator.avatar_url}
                           size="xs"
                         />
                       )}
@@ -289,6 +290,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
                         <Avatar
                           initials={scribe.initials}
                           color={ensureWhiteTextContrast(scribe.avatar_color)}
+                          src={scribe.avatar_url}
                           size="xs"
                         />
                       )}

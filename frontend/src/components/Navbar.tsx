@@ -7,7 +7,7 @@ import { useModalDialog } from '../hooks/useModalDialog';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
   CheckSquare, HelpCircle, Users, Shield, UserCheck, Eye,
-  LogOut, ChevronDown, Sun, Moon, Menu, X, Lock
+  LogOut, ChevronDown, Sun, Moon, Menu, X, Lock, Settings
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -20,6 +20,7 @@ interface NavbarProps {
   onChangeTab: (tab: 'tasks' | 'questions' | 'meeting') => void;
   onLogout: () => void;
   onOpenAdminPanel?: () => void;
+  onOpenSettings?: () => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }
@@ -71,6 +72,7 @@ function renderSecondaryRoleBadge(role?: string) {
 interface AccountMenuActionsProps {
   isAdmin: boolean;
   variant: 'menu' | 'sheet';
+  onOpenSettings?: () => void;
   onOpenAdmin: () => void;
   onLogout: () => void;
 }
@@ -78,12 +80,33 @@ interface AccountMenuActionsProps {
 const AccountMenuActions: React.FC<AccountMenuActionsProps> = ({
   isAdmin,
   variant,
+  onOpenSettings,
   onOpenAdmin,
   onLogout
 }) => {
   const isMenu = variant === 'menu';
   return (
     <div className={isMenu ? 'p-1.5 space-y-0.5' : 'grid grid-cols-1 gap-1.5'}>
+      {onOpenSettings && (
+        <button
+          type="button"
+          role={isMenu ? 'menuitem' : undefined}
+          onClick={onOpenSettings}
+          className={
+            isMenu
+              ? 'w-full flex items-center gap-2.5 px-3 py-2 rounded-cdh-sm text-[12.5px] font-medium text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-accent-soft)] focus-visible:outline-none focus-visible:bg-[var(--cdh-accent-soft)] transition-colors cursor-pointer text-left'
+              : 'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-cdh-md text-[12.5px] font-semibold text-[var(--cdh-text-primary)] bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-accent-soft)] transition-colors cursor-pointer text-left'
+          }
+        >
+          <Settings className="w-4 h-4 text-[var(--cdh-accent)] shrink-0" strokeWidth={2} />
+          <div className="min-w-0 flex-1">
+            <p className={isMenu ? 'leading-tight font-semibold' : 'leading-tight'}>Paramètres</p>
+            <p className={`text-[11px] text-[var(--cdh-text-secondary)] ${isMenu ? '' : 'font-normal'}`}>
+              Avatar &amp; photo de profil
+            </p>
+          </div>
+        </button>
+      )}
       {isAdmin && (
         <button
           type="button"
@@ -132,6 +155,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onChangeTab,
   onLogout,
   onOpenAdminPanel,
+  onOpenSettings,
   theme = 'light',
   onToggleTheme
 }) => {
@@ -235,6 +259,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   initials={currentUser.initials}
                   name={currentUser.name}
                   color={currentUser.avatar_color || '#007AFF'}
+                  src={currentUser.avatar_url}
                   size="xs"
                 />
               )}
@@ -331,6 +356,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     initials={currentUser.initials}
                     name={currentUser.name}
                     color={currentUser.avatar_color || '#007AFF'}
+                    src={currentUser.avatar_url}
                     size="sm"
                     className="sm:w-7 sm:h-7"
                   />
@@ -358,6 +384,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       initials={currentUser.initials}
                       name={currentUser.name}
                       color={currentUser.avatar_color || '#007AFF'}
+                      src={currentUser.avatar_url}
                       size="md"
                     />
                     <div className="min-w-0 flex-1">
@@ -376,6 +403,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <AccountMenuActions
                     isAdmin={currentUser.role === 'admin'}
                     variant="menu"
+                    onOpenSettings={
+                      onOpenSettings
+                        ? () => {
+                            setIsMenuOpen(false);
+                            onOpenSettings();
+                          }
+                        : undefined
+                    }
                     onOpenAdmin={() => {
                       setIsMenuOpen(false);
                       onOpenAdminPanel?.();
@@ -505,6 +540,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       initials={currentUser.initials}
                       name={currentUser.name}
                       color={currentUser.avatar_color || '#007AFF'}
+                      src={currentUser.avatar_url}
                       size="md"
                     />
                     <div className="min-w-0 flex-1">
@@ -521,6 +557,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <AccountMenuActions
                     isAdmin={currentUser.role === 'admin'}
                     variant="sheet"
+                    onOpenSettings={
+                      onOpenSettings
+                        ? () => {
+                            setIsMobileCenterOpen(false);
+                            onOpenSettings();
+                          }
+                        : undefined
+                    }
                     onOpenAdmin={() => {
                       setIsMobileCenterOpen(false);
                       onOpenAdminPanel?.();

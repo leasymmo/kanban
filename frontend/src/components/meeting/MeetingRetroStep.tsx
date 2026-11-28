@@ -346,7 +346,12 @@ export const MeetingRetroStep: React.FC<MeetingRetroStepProps> = ({
             key={user.id}
             sectionId={`meeting-section-retro-${user.id}`}
             dataAnchor={String(user.id)}
-            avatar={{ name: user.name, initials: user.initials, color: user.avatar_color }}
+            avatar={{
+              name: user.name,
+              initials: user.initials,
+              color: user.avatar_color,
+              src: user.avatar_url,
+            }}
             title={user.name}
             subtitle={`${displayDone}/${displayTotal} terminée${displayDone > 1 ? 's' : ''}`}
             progressPercent={progressPercent}

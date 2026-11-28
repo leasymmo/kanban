@@ -46,5 +46,13 @@ return [
     'app' => [
         'env' => getenv('APP_ENV') ?: 'production',
         'session_lifetime_days' => (int)(getenv('SESSION_LIFETIME_DAYS') ?: 30),
+    ],
+    'ftp' => [
+        'host' => getenv('FTP_HOST') ?: '',
+        'port' => (int)(getenv('FTP_PORT') ?: 21),
+        'username' => getenv('FTP_USER') ?: '',
+        'password' => getenv('FTP_PASS') ?: '',
+        'base_path' => getenv('FTP_BASE_PATH') ?: '/kanban/uploads/avatars',
+        'ssl' => filter_var(getenv('FTP_SSL') ?: '1', FILTER_VALIDATE_BOOLEAN),
     ]
 ];

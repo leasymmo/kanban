@@ -145,6 +145,7 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
                 initials={task.assigned_to_initials}
                 name={task.assigned_to_name}
                 color={ensureWhiteTextContrast(task.assigned_to_color)}
+                src={task.assigned_to_avatar_url}
                 size="sm"
               />
               <span className="text-[12px] font-medium text-[var(--cdh-text-primary)] truncate">
@@ -352,6 +353,7 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
                         initials={task.assigned_to_initials}
                         name={task.assigned_to_name}
                         color={ensureWhiteTextContrast(task.assigned_to_color)}
+                        src={task.assigned_to_avatar_url}
                         size="xs"
                       />
                     ) : (

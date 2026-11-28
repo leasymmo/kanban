@@ -79,8 +79,9 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
       name: task.assigned_to_name,
       initials: task.assigned_to_initials,
       color: task.assigned_to_color,
+      avatarUrl: task.assigned_to_avatar_url,
     }),
-    [task.assigned_to_name, task.assigned_to_initials, task.assigned_to_color]
+    [task.assigned_to_name, task.assigned_to_initials, task.assigned_to_color, task.assigned_to_avatar_url]
   );
 
   const handleChangeAssignee = useCallback(

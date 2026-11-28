@@ -6,6 +6,8 @@ export type { BadgeProps, BadgeVariant } from './Badge';
 
 export { Avatar } from './Avatar';
 export type { AvatarProps, AvatarSize } from './Avatar';
+export { AvatarCropper } from './AvatarCropper';
+export type { AvatarCropperHandle } from './AvatarCropper';
 
 export { Input, SearchInput } from './Input';
 export type { InputProps, SearchInputProps } from './Input';

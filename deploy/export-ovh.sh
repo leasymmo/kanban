@@ -21,6 +21,34 @@ echo "==> 2. Préparation du dossier de déploiement ($BUILD_DIR)..."
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/api"
 mkdir -p "$BUILD_DIR/database"
+mkdir -p "$BUILD_DIR/uploads/avatars"
+
+# Sécurité stricte pour le dossier d'uploads (aucune exécution PHP/HTML/SVG)
+cat << 'EOF' > "$BUILD_DIR/uploads/.htaccess"
+Options -Indexes -ExecCGI
+
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>
+
+<FilesMatch "(^\.|\.(php[0-9]?|phtml|phar|pl|py|rb|cgi|sh|bash|exe|html?|xhtml|svg|shtml|js|mjs|asp|aspx|jsp)$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>
+EOF
+touch "$BUILD_DIR/uploads/index.html" "$BUILD_DIR/uploads/avatars/index.html"
 
 echo "==> 3. Copie des fichiers frontend statiques..."
 cp -R "$PROJECT_ROOT/frontend/dist/"* "$BUILD_DIR/"
@@ -90,6 +118,9 @@ if [ -f "$PROJECT_ROOT/backend/database/migration_v11.sql" ]; then
 fi
 if [ -f "$PROJECT_ROOT/backend/database/migration_v13.sql" ]; then
     cp "$PROJECT_ROOT/backend/database/migration_v13.sql" "$BUILD_DIR/database/"
+fi
+if [ -f "$PROJECT_ROOT/backend/database/migration_v14.sql" ]; then
+    cp "$PROJECT_ROOT/backend/database/migration_v14.sql" "$BUILD_DIR/database/"
 fi
 
 # Si la seed de production existe localement dans .agents/notes/, on la copie aussi pour phpMyAdmin
