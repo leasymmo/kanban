@@ -206,7 +206,7 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
       <article
         data-task-card-id={task.id}
         data-expanded={isExpanded}
-        className={`cdh-surface-card rounded-cdh-lg overflow-hidden ${
+        className={`cdh-surface-card ${!isExpanded ? 'cdh-cv-row ' : ''}rounded-cdh-lg overflow-hidden ${
           task.is_starred ? 'cdh-card-starred' : ''
         } ${
           !task.is_starred && task.status === 'blocked' ? 'cdh-card-blocked' : ''

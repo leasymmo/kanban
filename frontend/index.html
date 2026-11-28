@@ -28,8 +28,21 @@
       } catch (e) {}
     </script>
 
+    <script>
+      try {
+        if (!localStorage.getItem('kanban_last_user_id')) {
+          var p = location.pathname.replace(/\/index\.html.*$/, '').replace(/\/$/, '');
+          var compact = window.innerWidth < 768;
+          var bootUrl = p + '/api/bootstrap?scope=board&group_by=status&limit=' + (compact ? 12 : 20) + '&assignee=me&sort_by=position&sort_direction=asc&include_facets=1&q_user_id=me&q_sort_by=created_at&q_sort_direction=asc&q_limit=' + (compact ? 12 : 20);
+          var hdrs = { 'X-Requested-With': 'XMLHttpRequest' };
+          var tok = localStorage.getItem('kanban_token');
+          if (tok) hdrs['Authorization'] = 'Bearer ' + tok;
+          window.__CDH_BOOT_PREFETCH__ = { url: bootUrl, promise: fetch(bootUrl, { headers: hdrs }) };
+        }
+      } catch (e) {}
+    </script>
+
     <!-- Typographie Plus Jakarta Sans (fallback web non-bloquant pour SF Pro) -->
-    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" /></noscript>
   </head>

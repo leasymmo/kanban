@@ -83,10 +83,22 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${apiBase}${cleanEndpoint}`;
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  let responsePromise: Promise<Response> | null = null;
+  const prefetched = typeof window !== 'undefined' ? (window as any).__CDH_BOOT_PREFETCH__ : null;
+  if (
+    prefetched &&
+    (!options.method || options.method === 'GET') &&
+    prefetched.url === url
+  ) {
+    delete (window as any).__CDH_BOOT_PREFETCH__;
+    responsePromise = prefetched.promise;
+  }
+
+  const response = await (responsePromise ??
+    fetch(url, {
+      ...options,
+      headers,
+    }));
 
   const data = await response.json().catch(() => ({}));
 

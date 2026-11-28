@@ -20,8 +20,10 @@ import {
   TaskViewMode,
 } from '../utils/cookies';
 import { TasksToolbar } from './TasksToolbar';
-import { KanbanBoard } from './KanbanBoard';
 
+const KanbanBoard = lazy(() =>
+  import('./KanbanBoard').then((m) => ({ default: m.KanbanBoard }))
+);
 const PropertyBoard = lazy(() =>
   import('./PropertyBoard').then((m) => ({ default: m.PropertyBoard }))
 );
@@ -266,31 +268,33 @@ export const TasksTab: React.FC<TasksTabProps> = React.memo(({
       />
 
       {taskViewMode === 'kanban' ? (
-        <KanbanBoard
-          groups={groups}
-          statusCounts={facets.status_counts}
-          allTasks={loadedTasks}
-          loadingMoreColumns={loadingMoreColumns}
-          onLoadMoreColumn={onLoadMoreColumn}
-          allUsers={allUsers}
-          currentUser={currentUser}
-          hiddenStatuses={hiddenStatuses}
-          onEditTask={onEditTask}
-          onDeleteTask={onDeleteTask}
-          onToggleSubtask={onToggleSubtask}
-          onAddSubtask={onAddSubtask}
-          onUpdateStatus={onUpdateStatus}
-          onAssignTask={onAssignTask}
-          onQuickUpdateTask={onQuickUpdateTask}
-          onReorderTask={onReorderKanbanTask}
-          onToggleStar={onToggleStar}
-          onAddNewTask={handleCreateForStatus}
-          canAddTasks={canUseBoardQuickAdd}
-          isReadOnly={isReadOnly}
-          lastCreatedBatch={lastCreatedBatch}
-          isModalOpen={isTaskModalOpen}
-          onConsumeCreatedBatch={onConsumeCreatedBatch}
-        />
+        <Suspense fallback={<div className="flex-1 cdh-glass-column rounded-cdh-2xl animate-pulse" />}>
+          <KanbanBoard
+            groups={groups}
+            statusCounts={facets.status_counts}
+            allTasks={loadedTasks}
+            loadingMoreColumns={loadingMoreColumns}
+            onLoadMoreColumn={onLoadMoreColumn}
+            allUsers={allUsers}
+            currentUser={currentUser}
+            hiddenStatuses={hiddenStatuses}
+            onEditTask={onEditTask}
+            onDeleteTask={onDeleteTask}
+            onToggleSubtask={onToggleSubtask}
+            onAddSubtask={onAddSubtask}
+            onUpdateStatus={onUpdateStatus}
+            onAssignTask={onAssignTask}
+            onQuickUpdateTask={onQuickUpdateTask}
+            onReorderTask={onReorderKanbanTask}
+            onToggleStar={onToggleStar}
+            onAddNewTask={handleCreateForStatus}
+            canAddTasks={canUseBoardQuickAdd}
+            isReadOnly={isReadOnly}
+            lastCreatedBatch={lastCreatedBatch}
+            isModalOpen={isTaskModalOpen}
+            onConsumeCreatedBatch={onConsumeCreatedBatch}
+          />
+        </Suspense>
       ) : taskViewMode === 'property' ? (
         <Suspense fallback={<div className="flex-1 cdh-glass-column rounded-cdh-2xl animate-pulse" />}>
           <PropertyBoard

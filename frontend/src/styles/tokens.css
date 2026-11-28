@@ -274,7 +274,21 @@
   box-shadow: var(--cdh-shadow-glass);
 }
 
+.cdh-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
+.cdh-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 128px;
+}
+
 @media (hover: none), (max-width: 767px) {
+  .cdh-canvas-bg {
+    background-image: none;
+  }
+
   .cdh-glass-column {
     background: var(--cdh-surface-chrome);
     backdrop-filter: none;

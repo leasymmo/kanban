@@ -114,7 +114,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
         onDragEnd={() => onDragEnd && onDragEnd()}
         onDragOver={(e) => onDragOverCard && onDragOverCard(e, task)}
         onDrop={(e) => onDropOnCard && onDropOnCard(e, task)}
-        className={`cdh-surface-card cdh-surface-card--lift rounded-cdh-lg p-3.5 group ${
+        className={`cdh-surface-card cdh-surface-card--lift ${!isDragging ? 'cdh-cv-card ' : ''}rounded-cdh-lg p-3.5 group ${
           canModify && onDragStart ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
         } ${isDragging ? 'opacity-45 scale-[0.98]' : ''} ${
           task.is_starred ? 'cdh-card-starred' : ''

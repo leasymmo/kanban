@@ -45,6 +45,10 @@ export interface QuestionQueryCriteria {
   sortDir: 'asc' | 'desc';
 }
 
+function isCompactViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < 768;
+}
+
 export function buildTaskQueryParams(criteria: TaskQueryCriteria): QueryParamsInput {
   const isGrouped = criteria.viewMode === 'kanban' || criteria.viewMode === 'property';
   const groupBy =
@@ -56,12 +60,13 @@ export function buildTaskQueryParams(criteria: TaskQueryCriteria): QueryParamsIn
 
   const sortBy = isGrouped ? criteria.boardSortBy : criteria.listSortBy;
   const sortDirection = isGrouped ? criteria.boardSortDir : criteria.listSortDir;
+  const compact = isCompactViewport();
 
   const params: QueryParamsInput = {
     sprint_id: criteria.sprintId,
     scope: 'board',
     group_by: groupBy,
-    limit: isGrouped ? 20 : 30,
+    limit: compact ? (isGrouped ? 12 : 15) : isGrouped ? 20 : 30,
     assignee: criteria.taskFilter,
     sort_by: sortBy,
     sort_direction: sortDirection,
@@ -123,7 +128,7 @@ export function buildQuestionQueryParams(criteria: QuestionQueryCriteria): Query
     user_id: criteria.userFilter,
     sort_by: criteria.sortBy,
     sort_direction: criteria.sortDir,
-    limit: 20,
+    limit: isCompactViewport() ? 12 : 20,
     include_facets: 1,
   };
 
@@ -197,6 +202,6 @@ export function buildSprintDetailsRequestParams(userId: number | null, sprintId?
     q_user_id: 'me',
     q_sort_by: 'created_at',
     q_sort_direction: 'asc',
-    q_limit: 20,
+    q_limit: isCompactViewport() ? 12 : 20,
   };
 }
