@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useState, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Sprint, User } from '../../types';
-import { Button } from '../ui';
+import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
+import { Avatar, Button } from '../ui';
+import { ensureWhiteTextContrast } from '../../utils/color';
 import {
   CheckCircle2,
+  ChevronDown,
   Keyboard,
   Lock,
   Plus,
@@ -40,10 +44,10 @@ interface MeetingHeaderProps {
 }
 
 /**
- * En-tête compact Liquid Glass de la Vue Réunion :
- * regroupe les chiffres clés, les rôles, le sélecteur d'étapes et les actions contextuelles.
+ * Barre de contrôle Liquid Glass de la Vue Réunion, alignée sur TasksToolbar & QuestionsToolbar :
+ * sélecteur d'étapes compact à gauche, popover Séance/Rôles + raccourcis + actions à droite.
  */
-export const MeetingHeader: React.FC<MeetingHeaderProps> = ({
+export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
   sprint,
   users,
   isAdmin,
@@ -64,13 +68,26 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = ({
   onOpenShortcuts,
   onOpenCloseSprint,
 }) => {
+  const [isSessionOpen, setIsSessionOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const handleCloseSession = useCallback(() => setIsSessionOpen(false), []);
+
+  const popoverStyle = useAnchoredPopover({
+    isOpen: isSessionOpen,
+    onClose: handleCloseSession,
+    triggerRef,
+    popoverRef,
+    width: 288,
+    align: 'right',
+  });
+
   const steps: Array<{
     id: MeetingStepId;
     step: number;
     shortcut: string;
     mobileLabel: string;
     label: string;
-    duration: string;
     badgeCount: number | null;
     badgeTone: 'accent' | 'warning';
   }> = [
@@ -80,7 +97,6 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = ({
       shortcut: '1',
       mobileLabel: 'Rétro',
       label: 'Rétrospective',
-      duration: '15 min',
       badgeCount: null,
       badgeTone: 'accent',
     },
@@ -89,8 +105,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = ({
       step: 2,
       shortcut: '2',
       mobileLabel: 'Questions',
-      label: 'Questions & Décisions',
-      duration: '30 min',
+      label: 'Questions',
       badgeCount: undecidedQuestionsCount,
       badgeTone: 'accent',
     },
@@ -99,8 +114,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = ({
       step: 3,
       shortcut: '3',
       mobileLabel: 'Plan',
-      label: "Plan d'Action",
-      duration: '10 min',
+      label: "Plan d'action",
       badgeCount: pendingTotalCount,
       badgeTone: 'warning',
     },
@@ -109,99 +123,239 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = ({
   const completionPct =
     stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0;
 
+  const animator = users.find((u) => u.id === animatorId) ?? users[0];
+  const scribe = users.find((u) => u.id === scribeId) ?? users[0];
+
   return (
-    <div className="cdh-glass-chrome rounded-cdh-xl p-2.5 sm:px-4 sm:py-3 space-y-2.5">
-      {/* Ligne 1 : Titre sprint, métriques compactes, rôles & action de clôture */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-wrap">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-cdh-md bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] flex items-center justify-center shrink-0">
-              <Users className="w-4 h-4" strokeWidth={2} />
+    <div className="relative z-20 shrink-0 cdh-glass-chrome px-2.5 py-2 sm:px-3 sm:py-2 rounded-cdh-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+      {/* Gauche : Sélecteur compact des 3 étapes (1/2/3) */}
+      <nav
+        aria-label="Étapes de la réunion"
+        className="w-full lg:w-auto bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] p-0.5 rounded-cdh-md grid grid-cols-3 lg:inline-flex items-center gap-0.5"
+      >
+        {steps.map((item) => {
+          const isActive = meetingStep === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onChangeStep(item.id)}
+              aria-current={isActive ? 'step' : undefined}
+              aria-keyshortcuts={item.shortcut}
+              className={`flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1 min-h-[34px] sm:min-h-[30px] rounded-cdh-sm text-[12px] font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+                isActive
+                  ? 'bg-[var(--cdh-surface-card-hover)] text-[var(--cdh-text-primary)] shadow-cdh-card'
+                  : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)]'
+              }`}
+            >
+              <span
+                className={`w-[18px] h-[18px] min-w-[18px] rounded-full flex items-center justify-center text-[10.5px] font-bold tabular-nums shrink-0 ${
+                  isActive
+                    ? 'bg-[var(--cdh-accent)] text-white'
+                    : 'bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-secondary)]'
+                }`}
+              >
+                {item.step}
+              </span>
+              <span className="sm:hidden truncate">{item.mobileLabel}</span>
+              <span className="hidden sm:inline truncate">{item.label}</span>
+              {item.badgeCount !== null && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold leading-none tabular-nums shrink-0 ${
+                    item.badgeTone === 'warning'
+                      ? 'bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)]'
+                      : 'bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)]'
+                  }`}
+                >
+                  {item.badgeCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Droite : Popover Séance & Rôles + Actions contextuelles + Raccourcis + Clôture */}
+      <div className="flex items-center justify-between lg:justify-end gap-1 sm:gap-1.5 shrink-0 flex-nowrap min-w-0">
+        {/* Popover Séance (KPIs du sprint + Animateur / Rédacteur) */}
+        <div className="relative min-w-0">
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={() => setIsSessionOpen((prev) => !prev)}
+            aria-expanded={isSessionOpen}
+            aria-haspopup="dialog"
+            aria-label={`Séance : ${stats.done}/${stats.total} tâches (${completionPct}%). Gérer animateur et rédacteur`}
+            title={`${sprint.name} — ${stats.done}/${stats.total} faites (${completionPct}%)`}
+            className={`flex items-center gap-1 sm:gap-1.5 text-[12px] border rounded-cdh-md px-2 sm:px-2.5 py-1.5 min-h-[38px] sm:min-h-[34px] font-semibold transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+              isSessionOpen
+                ? 'bg-[var(--cdh-accent-soft)] border-[var(--cdh-accent)]/30 text-[var(--cdh-info)]'
+                : 'bg-[var(--cdh-surface-control)] border-[var(--cdh-border-hairline)] text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control-hover)]'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5 shrink-0 text-[var(--cdh-info)]" strokeWidth={2} />
+            <span className="tabular-nums">
+              {stats.done}/{stats.total}
             </span>
-            <h2 className="text-[15px] sm:text-[17px] font-bold tracking-[-0.015em] text-[var(--cdh-text-primary)] truncate">
-              {sprint.name}
-            </h2>
+            <span className="hidden sm:inline text-[11px] font-mono tabular-nums opacity-75">
+              ({completionPct}%)
+            </span>
             {isReadOnly && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)] shrink-0">
-                <Lock className="w-3 h-3" strokeWidth={2} />
-                Clôturé
-              </span>
+              <Lock className="w-3 h-3 text-[var(--cdh-warning)] shrink-0" strokeWidth={2} />
             )}
-          </div>
+            <ChevronDown
+              className={`hidden xs:block w-3.5 h-3.5 shrink-0 text-[var(--cdh-text-tertiary)] transition-transform duration-150 ${
+                isSessionOpen ? 'rotate-180' : ''
+              }`}
+              strokeWidth={2}
+            />
+          </button>
 
-          <span
-            aria-hidden="true"
-            className="hidden md:block h-4 w-px bg-[var(--cdh-border-hairline)] shrink-0"
-          />
+          {isSessionOpen &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                ref={popoverRef}
+                role="dialog"
+                aria-label="Informations de séance et rôles"
+                style={popoverStyle}
+                className="fixed z-40 cdh-glass-overlay cdh-glass-popover rounded-cdh-xl p-3 overflow-y-auto animate-fade-in space-y-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--cdh-text-tertiary)]">
+                      Résumé du sprint
+                    </span>
+                    {isReadOnly && (
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)]">
+                        <Lock className="w-2.5 h-2.5" strokeWidth={2} />
+                        Clôturé
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-bold text-[var(--cdh-text-primary)] truncate">
+                    {sprint.name}
+                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-semibold tabular-nums pt-0.5">
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-surface-control)] text-[var(--cdh-text-primary)]">
+                      {stats.done}/{stats.total} faites ({completionPct}%)
+                    </span>
+                    {stats.toCarryOver > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)]">
+                        {stats.toCarryOver} à reporter
+                      </span>
+                    )}
+                    {stats.unassigned > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)]">
+                        {stats.unassigned} à attribuer
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-          {/* Chiffres clés en pilules discrètes sur une ligne */}
-          <div className="flex items-center gap-1.5 flex-wrap text-[11.5px] font-semibold tabular-nums">
-            <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-surface-control)] text-[var(--cdh-text-primary)]">
-              {stats.done}/{stats.total} faites ({completionPct}%)
-            </span>
-            {stats.toCarryOver > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)]">
-                {stats.toCarryOver} à reporter
-              </span>
+                <div className="pt-2 border-t border-[var(--cdh-border-hairline)] space-y-2">
+                  <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[var(--cdh-text-tertiary)]">
+                    Rôles de la réunion
+                  </span>
+
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)]">
+                    <span className="flex items-center gap-2 text-xs font-medium text-[var(--cdh-text-secondary)]">
+                      {animator && (
+                        <Avatar
+                          initials={animator.initials}
+                          color={ensureWhiteTextContrast(animator.avatar_color)}
+                          size="xs"
+                        />
+                      )}
+                      Animateur
+                    </span>
+                    <select
+                      aria-label="Animateur de la réunion"
+                      value={animatorId}
+                      onChange={(e) => onChangeAnimator(Number(e.target.value))}
+                      className="bg-transparent text-[var(--cdh-text-primary)] font-semibold focus:outline-none cursor-pointer text-xs text-right"
+                    >
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id} className="bg-[var(--cdh-bg-canvas)] text-[var(--cdh-text-primary)]">
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)]">
+                    <span className="flex items-center gap-2 text-xs font-medium text-[var(--cdh-text-secondary)]">
+                      {scribe && (
+                        <Avatar
+                          initials={scribe.initials}
+                          color={ensureWhiteTextContrast(scribe.avatar_color)}
+                          size="xs"
+                        />
+                      )}
+                      Rédacteur
+                    </span>
+                    <select
+                      aria-label="Rédacteur du compte rendu"
+                      value={scribeId}
+                      onChange={(e) => onChangeScribe(Number(e.target.value))}
+                      className="bg-transparent text-[var(--cdh-text-primary)] font-semibold focus:outline-none cursor-pointer text-xs text-right"
+                    >
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id} className="bg-[var(--cdh-bg-canvas)] text-[var(--cdh-text-primary)]">
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>,
+              document.body
             )}
-            {stats.unassigned > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)]">
-                {stats.unassigned} à attribuer
-              </span>
-            )}
-          </div>
         </div>
 
-        {/* Rôles + Raccourcis + Clôture */}
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap shrink-0 w-full sm:w-auto justify-between sm:justify-end">
-          <div className="flex items-center gap-1.5 text-[11.5px]">
-            <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)]">
-              <span className="text-[var(--cdh-text-tertiary)] font-semibold">Anim.</span>
-              <select
-                aria-label="Animateur de la réunion"
-                value={animatorId}
-                onChange={(e) => onChangeAnimator(Number(e.target.value))}
-                className="bg-transparent text-[var(--cdh-text-primary)] font-semibold focus:outline-none cursor-pointer text-[12px]"
-              >
-                {users.map((u) => (
-                  <option key={u.id} value={u.id} className="bg-[var(--cdh-bg-canvas)] text-[var(--cdh-text-primary)]">
-                    {u.name.split(' ')[0]}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {meetingStep === 'questions' && canCreateQuestion && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={onAddQuestion}
+              aria-keyshortcuts="q"
+              leftIcon={<Plus className="w-3.5 h-3.5" strokeWidth={2.25} />}
+              className="shrink-0"
+            >
+              <span className="hidden xl:inline">Poser une question</span>
+              <span className="xl:hidden">Question</span>
+            </Button>
+          )}
 
-            <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)]">
-              <span className="text-[var(--cdh-text-tertiary)] font-semibold">Réd.</span>
-              <select
-                aria-label="Rédacteur du compte rendu"
-                value={scribeId}
-                onChange={(e) => onChangeScribe(Number(e.target.value))}
-                className="bg-transparent text-[var(--cdh-text-primary)] font-semibold focus:outline-none cursor-pointer text-[12px]"
-              >
-                {users.map((u) => (
-                  <option key={u.id} value={u.id} className="bg-[var(--cdh-bg-canvas)] text-[var(--cdh-text-primary)]">
-                    {u.name.split(' ')[0]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          {showAddPendingTask && (
+            <Button
+              variant={meetingStep === 'unassigned' ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={onAddPendingTask}
+              aria-keyshortcuts="n + ="
+              leftIcon={<Plus className="w-3.5 h-3.5" strokeWidth={2.25} />}
+              className="shrink-0"
+            >
+              <span className="hidden xl:inline">Tâche en attente</span>
+              <span className="xl:hidden">Tâche</span>
+            </Button>
+          )}
 
           <button
             type="button"
             onClick={onOpenShortcuts}
             aria-keyshortcuts="? h"
             title="Raccourcis clavier (?)"
-            className="hidden lg:inline-flex items-center gap-1 px-2 py-1.5 min-h-[34px] rounded-cdh-md bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] border border-[var(--cdh-border-hairline)] text-[12px] font-semibold text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] transition-colors cursor-pointer"
+            aria-label="Raccourcis clavier"
+            className="hidden lg:inline-flex items-center justify-center w-[34px] h-[34px] rounded-cdh-md bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] border border-[var(--cdh-border-hairline)] text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] transition-colors cursor-pointer shrink-0"
           >
             <Keyboard className="w-3.5 h-3.5 text-[var(--cdh-accent)]" strokeWidth={2} />
-            <kbd className="font-mono text-[11px]">?</kbd>
           </button>
 
           {sprint.status === 'closed' ? (
-            <span className="text-[11.5px] font-semibold text-[var(--cdh-text-secondary)] bg-[var(--cdh-surface-control)] px-3 py-1.5 rounded-cdh-md border border-[var(--cdh-border-hairline)]">
-              Sprint archivé
+            <span className="text-[11.5px] font-semibold text-[var(--cdh-text-secondary)] bg-[var(--cdh-surface-control)] px-2.5 py-1.5 min-h-[34px] inline-flex items-center rounded-cdh-md border border-[var(--cdh-border-hairline)]">
+              Archivé
             </span>
           ) : isAdmin ? (
             <Button
@@ -210,100 +364,21 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = ({
               onClick={onOpenCloseSprint}
               aria-keyshortcuts="Shift+c"
               leftIcon={<CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2.25} />}
+              className="shrink-0"
             >
-              <span className="sm:hidden">Clôturer</span>
-              <span className="hidden sm:inline">Valider &amp; Clôturer</span>
+              <span className="xl:hidden">Clôturer</span>
+              <span className="hidden xl:inline">Valider &amp; Clôturer</span>
             </Button>
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--cdh-text-secondary)] bg-[var(--cdh-surface-control)] px-2.5 py-1.5 rounded-cdh-md border border-[var(--cdh-border-hairline)]">
-              <Shield className="w-3.5 h-3.5 text-[var(--cdh-accent)]" strokeWidth={1.75} />
-              <span className="hidden sm:inline">Clôture réservée aux admins</span>
+            <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--cdh-text-secondary)] bg-[var(--cdh-surface-control)] px-2.5 py-1.5 min-h-[34px] rounded-cdh-md border border-[var(--cdh-border-hairline)]">
+              <Shield className="w-3.5 h-3.5 text-[var(--cdh-accent)] shrink-0" strokeWidth={1.75} />
+              <span className="hidden xl:inline">Admin requis</span>
             </span>
           )}
         </div>
       </div>
-
-      {/* Ligne 2 : Segmented Control des 3 étapes + Action contextuelle */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[var(--cdh-border-hairline)]">
-        <nav
-          aria-label="Étapes de la réunion"
-          className="flex-1 bg-[var(--cdh-surface-control)] p-1 rounded-cdh-md grid grid-cols-3 gap-1"
-        >
-          {steps.map((item) => {
-            const isActive = meetingStep === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onChangeStep(item.id)}
-                aria-current={isActive ? 'step' : undefined}
-                aria-keyshortcuts={item.shortcut}
-                className={`flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 min-h-[38px] sm:min-h-[34px] rounded-cdh-sm text-[12px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
-                  isActive
-                    ? 'bg-[var(--cdh-surface-card-hover)] text-[var(--cdh-text-primary)] shadow-cdh-card'
-                    : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)]'
-                }`}
-              >
-                <span
-                  className={`w-[18px] h-[18px] min-w-[18px] rounded-full flex items-center justify-center text-[10.5px] font-bold tabular-nums shrink-0 ${
-                    isActive
-                      ? 'bg-[var(--cdh-accent)] text-white'
-                      : 'bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-secondary)]'
-                  }`}
-                >
-                  {item.step}
-                </span>
-                <span className="sm:hidden truncate">{item.mobileLabel}</span>
-                <span className="hidden sm:inline truncate">{item.label}</span>
-                <span className="hidden xl:inline text-[10.5px] font-medium text-[var(--cdh-text-tertiary)] tabular-nums shrink-0">
-                  {item.duration}
-                </span>
-                {item.badgeCount !== null && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold leading-none tabular-nums shrink-0 ${
-                      item.badgeTone === 'warning'
-                        ? 'bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)]'
-                        : 'bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)]'
-                    }`}
-                  >
-                    {item.badgeCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {(canCreateQuestion || showAddPendingTask) && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            {meetingStep === 'questions' && canCreateQuestion && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={onAddQuestion}
-                aria-keyshortcuts="q"
-                leftIcon={<Plus className="w-3.5 h-3.5" strokeWidth={2.25} />}
-                className="w-full sm:w-auto"
-              >
-                Poser une question
-              </Button>
-            )}
-            {showAddPendingTask && (
-              <Button
-                variant={meetingStep === 'questions' ? 'secondary' : 'primary'}
-                size="sm"
-                onClick={onAddPendingTask}
-                aria-keyshortcuts="n + ="
-                leftIcon={<Plus className="w-3.5 h-3.5" strokeWidth={2.25} />}
-                className="w-full sm:w-auto"
-              >
-                <span className="sm:hidden">Tâche en attente</span>
-                <span className="hidden sm:inline">Nouvelle tâche en attente</span>
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
     </div>
   );
-};
+});
+
+MeetingHeader.displayName = 'MeetingHeader';
