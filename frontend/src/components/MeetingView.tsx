@@ -397,11 +397,13 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
     );
   }
 
+  const hasDockOffset = users.length > 0 || showFab;
+
   return (
     <div
       className={`flex flex-col gap-2.5 sm:gap-3 ${
-        users.length > 0 || showFab
-          ? 'lg:pl-16 min-[1520px]:pl-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6'
+        hasDockOffset
+          ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6'
           : 'lg:pb-6'
       }`}
     >
@@ -432,58 +434,60 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
         onOpenCloseSprint={onOpenCloseSprintModal}
       />
 
-      {meetingStep === 'retro' && (
-        <MeetingRetroStep
-          users={users}
-          activeSprintTasks={activeSprintTasks}
-          retroGroups={retroGroups}
-          loadingRetroUsers={loadingRetroUsers}
-          meetingSummary={meetingSummary}
-          onLoadMoreForUser={onLoadMoreRetroForUser}
-          currentUser={currentUser}
-          isAdmin={isAdmin}
-          isReadOnly={isReadOnly}
-          expandedAccordions={expandedAccordions}
-          onToggleAccordion={toggleAccordion}
-          onUpdateTaskStatus={onUpdateTaskStatus}
-          onToggleSubtask={onToggleSubtask}
-          onToggleStar={onToggleStar}
-          onEditTask={onEditTask}
-        />
-      )}
+      <div className={hasDockOffset ? 'lg:pl-16 min-[1400px]:pl-0' : undefined}>
+        {meetingStep === 'retro' && (
+          <MeetingRetroStep
+            users={users}
+            activeSprintTasks={activeSprintTasks}
+            retroGroups={retroGroups}
+            loadingRetroUsers={loadingRetroUsers}
+            meetingSummary={meetingSummary}
+            onLoadMoreForUser={onLoadMoreRetroForUser}
+            currentUser={currentUser}
+            isAdmin={isAdmin}
+            isReadOnly={isReadOnly}
+            expandedAccordions={expandedAccordions}
+            onToggleAccordion={toggleAccordion}
+            onUpdateTaskStatus={onUpdateTaskStatus}
+            onToggleSubtask={onToggleSubtask}
+            onToggleStar={onToggleStar}
+            onEditTask={onEditTask}
+          />
+        )}
 
-      {meetingStep === 'questions' && (
-        <MeetingQuestionsStep
-          sprint={sprint}
-          users={users}
-          questions={questions}
-          questionsPagination={questionsPagination}
-          isLoadingMoreQuestions={isLoadingMoreQuestions}
-          onLoadMoreQuestions={onLoadMoreMeetingQuestions}
-          currentUser={currentUser}
-          isAdmin={isAdmin}
-          isReadOnly={isReadOnly}
-          onSetQuestionDecision={onSetQuestionDecision}
-          onEditQuestion={onEditQuestion}
-        />
-      )}
+        {meetingStep === 'questions' && (
+          <MeetingQuestionsStep
+            sprint={sprint}
+            users={users}
+            questions={questions}
+            questionsPagination={questionsPagination}
+            isLoadingMoreQuestions={isLoadingMoreQuestions}
+            onLoadMoreQuestions={onLoadMoreMeetingQuestions}
+            currentUser={currentUser}
+            isAdmin={isAdmin}
+            isReadOnly={isReadOnly}
+            onSetQuestionDecision={onSetQuestionDecision}
+            onEditQuestion={onEditQuestion}
+          />
+        )}
 
-      {meetingStep === 'unassigned' && (
-        <MeetingActionPlanStep
-          sprint={sprint}
-          users={users}
-          pendingUnassigned={pendingUnassigned}
-          pendingAssigned={pendingAssigned}
-          pendingPagination={pendingPagination}
-          isLoadingMorePending={isLoadingMorePending}
-          onLoadMorePending={onLoadMorePending}
-          isAdmin={isAdmin}
-          isReadOnly={isReadOnly}
-          onAssignTask={onAssignTask}
-          onEditPendingTask={onAddNewTask}
-          onDeleteTask={onDeleteTask}
-        />
-      )}
+        {meetingStep === 'unassigned' && (
+          <MeetingActionPlanStep
+            sprint={sprint}
+            users={users}
+            pendingUnassigned={pendingUnassigned}
+            pendingAssigned={pendingAssigned}
+            pendingPagination={pendingPagination}
+            isLoadingMorePending={isLoadingMorePending}
+            onLoadMorePending={onLoadMorePending}
+            isAdmin={isAdmin}
+            isReadOnly={isReadOnly}
+            onAssignTask={onAssignTask}
+            onEditPendingTask={onAddNewTask}
+            onDeleteTask={onDeleteTask}
+          />
+        )}
+      </div>
 
       <MeetingControlDock
         users={users}

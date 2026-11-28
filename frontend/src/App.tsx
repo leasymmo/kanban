@@ -923,9 +923,7 @@ export const App: React.FC = () => {
       />
 
       <main
-        className={`flex-1 w-full mx-auto px-3 sm:px-6 lg:px-8 ${
-          activeTab === 'meeting' ? 'max-w-[1440px]' : 'max-w-7xl'
-        } ${
+        className={`flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 ${
           isFixedViewportTab
             ? 'min-h-0 flex flex-col py-2.5 sm:py-3.5'
             : activeTab === 'questions' || activeTab === 'meeting'
