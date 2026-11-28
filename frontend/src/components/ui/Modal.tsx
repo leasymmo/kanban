@@ -31,7 +31,7 @@ export const Modal: React.FC<ModalProps> = ({
   headerBadge,
   maxWidthClass = 'max-w-lg',
   canClose = true,
-  bodyClassName = 'p-5 max-h-[75dvh] overflow-y-auto',
+  bodyClassName = 'p-5 max-h-[75dvh] overflow-y-auto overscroll-contain',
   footerClassName = 'px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5 border-t border-[var(--cdh-border-hairline)] flex items-center justify-end gap-2',
   footer,
   asForm = false,

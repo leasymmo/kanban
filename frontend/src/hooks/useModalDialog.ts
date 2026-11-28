@@ -1,10 +1,21 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 let openModalCounter = 0;
-let previousBodyOverflow = '';
-let previousHtmlOverflow = '';
+let lockedScrollX = 0;
+let lockedScrollY = 0;
 let previousHtmlOverscroll = '';
+let activeScrollLockHandler: (() => void) | null = null;
 const modalStack: symbol[] = [];
+
+const SCROLL_KEYS = new Set([
+  ' ',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+  'ArrowUp',
+  'ArrowDown',
+]);
 
 const FIRST_FIELD_SELECTOR = [
   'input:not([disabled]):not([type="hidden"])',
@@ -58,12 +69,18 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
     const dialogElSnapshot = dialogRef.current;
 
     if (openModalCounter === 0) {
-      previousBodyOverflow = document.body.style.overflow;
-      previousHtmlOverflow = document.documentElement.style.overflow;
+      lockedScrollX = window.scrollX;
+      lockedScrollY = window.scrollY;
       previousHtmlOverscroll = document.documentElement.style.overscrollBehavior;
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
       document.documentElement.style.overscrollBehavior = 'none';
+
+      // Conserver la scrollbar et le contexte sticky intacts pour éviter tout saut de largeur/position
+      activeScrollLockHandler = () => {
+        if (window.scrollX !== lockedScrollX || window.scrollY !== lockedScrollY) {
+          window.scrollTo({ left: lockedScrollX, top: lockedScrollY, behavior: 'instant' as ScrollBehavior });
+        }
+      };
+      window.addEventListener('scroll', activeScrollLockHandler, { passive: true });
     }
     openModalCounter += 1;
 
@@ -178,6 +195,40 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
         return;
       }
 
+      if (SCROLL_KEYS.has(e.key)) {
+        const target = e.target as HTMLElement | null;
+        const isEditable =
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement ||
+          Boolean(target?.isContentEditable);
+        const dialogEl = dialogRef.current;
+
+        if (!isEditable && (!dialogEl || !target || !dialogEl.contains(target))) {
+          e.preventDefault();
+          return;
+        }
+        // Dans la modale sur un bouton/conteneur non scrollable, empêcher le scroll fenêtre
+        if (!isEditable && target && dialogEl) {
+          let node: HTMLElement | null = target;
+          let hasInternalScroller = false;
+          while (node && node !== dialogEl.parentElement) {
+            const st = window.getComputedStyle(node);
+            if (
+              (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
+              node.scrollHeight > node.clientHeight + 2
+            ) {
+              hasInternalScroller = true;
+              break;
+            }
+            node = node.parentElement;
+          }
+          if (!hasInternalScroller) {
+            e.preventDefault();
+          }
+        }
+      }
+
       if (e.key !== 'Tab') return;
       const dialogEl = dialogRef.current;
       if (!dialogEl) return;
@@ -238,8 +289,10 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
 
       openModalCounter = Math.max(0, openModalCounter - 1);
       if (openModalCounter === 0) {
-        document.body.style.overflow = previousBodyOverflow;
-        document.documentElement.style.overflow = previousHtmlOverflow;
+        if (activeScrollLockHandler) {
+          window.removeEventListener('scroll', activeScrollLockHandler);
+          activeScrollLockHandler = null;
+        }
         document.documentElement.style.overscrollBehavior = previousHtmlOverscroll;
         document.documentElement.style.removeProperty('--cdh-vv-bottom');
         document.documentElement.style.removeProperty('--cdh-vv-height');
