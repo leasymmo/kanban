@@ -9,9 +9,9 @@ use DateTime;
 use PDO;
 
 /**
- * Analyse vocale multimodale via Google Gemini (Flash-Lite le moins coûteux) :
- * transcrit la voix, détermine s'il s'agit d'une tâche ou d'une question,
- * interprète les éventuelles instructions IA et pré-remplit les champs autorisés.
+ * Analyse vocale / textuelle via Google Gemini Flash-Lite :
+ * accepte soit une transcription directe (mode ultra-rapide navigateur),
+ * soit un flux audio compressé, puis détermine tâche vs question et pré-remplit les champs.
  */
 final class GeminiVoiceService
 {
@@ -20,16 +20,10 @@ final class GeminiVoiceService
     private const VALID_STATUSES = ['todo', 'in_progress', 'blocked', 'done'];
 
     /**
+     * Analyse un enregistrement audio brut.
+     *
      * @param array<string, mixed> $currentUser
-     * @return array{
-     *   ok: bool,
-     *   status?: int,
-     *   error?: string,
-     *   model_used?: string,
-     *   transcript?: string,
-     *   target_type?: 'task'|'pending_task'|'question',
-     *   draft?: array<string, mixed>
-     * }
+     * @return array<string, mixed>
      */
     public static function analyzeAudio(
         PDO $db,
@@ -39,6 +33,70 @@ final class GeminiVoiceService
         array $currentUser,
         ?string $clientDate = null,
         ?string $clientWeekday = null
+    ): array {
+        return self::analyzeWithParts(
+            $db,
+            [
+                [
+                    'inlineData' => [
+                        'mimeType' => $mimeType,
+                        'data' => base64_encode($audioBytes),
+                    ],
+                ],
+            ],
+            null,
+            $contextTab,
+            $currentUser,
+            $clientDate,
+            $clientWeekday
+        );
+    }
+
+    /**
+     * Analyse une transcription texte déjà obtenue en temps réel côté navigateur.
+     *
+     * @param array<string, mixed> $currentUser
+     * @return array<string, mixed>
+     */
+    public static function analyzeTranscript(
+        PDO $db,
+        string $transcriptText,
+        string $contextTab,
+        array $currentUser,
+        ?string $clientDate = null,
+        ?string $clientWeekday = null
+    ): array {
+        $clean = trim($transcriptText);
+        if ($clean === '') {
+            return ['ok' => false, 'status' => 422, 'error' => 'Aucune parole exploitable détectée.'];
+        }
+
+        return self::analyzeWithParts(
+            $db,
+            [],
+            $clean,
+            $contextTab,
+            $currentUser,
+            $clientDate,
+            $clientWeekday
+        );
+    }
+
+    /**
+     * Pipeline partagé d'appel Gemini (thinkingLevel MINIMAL + fallback rapide) et normalisation.
+     *
+     * @param array<int, array<string, mixed>> $mediaParts
+     * @param array<string, mixed> $currentUser
+     * @return array<string, mixed>
+     */
+    private static function analyzeWithParts(
+        PDO $db,
+        array $mediaParts,
+        ?string $preTranscribedText,
+        string $contextTab,
+        array $currentUser,
+        ?string $clientDate,
+        ?string $clientWeekday
     ): array {
         $apiKey = Config::geminiApiKey();
         if ($apiKey === '') {
@@ -69,29 +127,24 @@ final class GeminiVoiceService
             $currentUserName,
             $isAdmin,
             $properties,
-            $isAdmin ? $users : []
+            $isAdmin ? $users : [],
+            $preTranscribedText
         );
+
+        $parts = $mediaParts;
+        $parts[] = ['text' => $prompt];
 
         $payload = [
             'contents' => [
-                [
-                    'parts' => [
-                        [
-                            'inlineData' => [
-                                'mimeType' => $mimeType,
-                                'data' => base64_encode($audioBytes),
-                            ],
-                        ],
-                        [
-                            'text' => $prompt,
-                        ],
-                    ],
-                ],
+                ['parts' => $parts],
             ],
             'generationConfig' => [
                 'temperature' => 0.1,
                 'responseMimeType' => 'application/json',
                 'responseSchema' => self::buildResponseSchema(),
+                'thinkingConfig' => [
+                    'thinkingLevel' => 'MINIMAL',
+                ],
             ],
         ];
 
@@ -101,9 +154,11 @@ final class GeminiVoiceService
         $responseData = null;
         $modelUsed = $modelsToTry[0];
 
+        $totalModels = count($modelsToTry);
         foreach ($modelsToTry as $idx => $model) {
             $url = self::API_BASE . '/' . rawurlencode($model) . ':generateContent';
-            $res = GeminiHttpClient::postJson($url, $payload, $apiKey, 25);
+            $timeout = ($idx < $totalModels - 1) ? 10 : 15;
+            $res = GeminiHttpClient::postJson($url, $payload, $apiKey, $timeout);
 
             if ($res['ok'] && is_array($res['data'])) {
                 $responseData = $res['data'];
@@ -115,9 +170,20 @@ final class GeminiVoiceService
             $lastError = (string)($res['error'] ?? $lastError);
             $lastStatus = $status > 0 ? $status : 502;
 
-            // Basculer sur le modèle Flash-Lite de secours uniquement sur surcharge/indisponibilité transitoire ou modèle déprécié
-            $canRetry = in_array($status, [404, 429, 500, 502, 503, 504], true);
-            if (!$canRetry || $idx === count($modelsToTry) - 1) {
+            // Si un modèle rejette thinkingConfig (400), retenter sans thinkingConfig une fois
+            if ($status === 400 && isset($payload['generationConfig']['thinkingConfig'])) {
+                $fallbackPayload = $payload;
+                unset($fallbackPayload['generationConfig']['thinkingConfig']);
+                $retryRes = GeminiHttpClient::postJson($url, $fallbackPayload, $apiKey, $timeout);
+                if ($retryRes['ok'] && is_array($retryRes['data'])) {
+                    $responseData = $retryRes['data'];
+                    $modelUsed = $model;
+                    break;
+                }
+            }
+
+            $canRetry = in_array($status, [0, 404, 429, 500, 502, 503, 504], true);
+            if (!$canRetry || $idx === $totalModels - 1) {
                 return ['ok' => false, 'status' => $lastStatus, 'error' => $lastError];
             }
         }
@@ -138,6 +204,9 @@ final class GeminiVoiceService
         }
 
         $transcript = trim((string)($parsed['transcript'] ?? ''));
+        if ($transcript === '' && $preTranscribedText !== null) {
+            $transcript = $preTranscribedText;
+        }
         if ($transcript === '' && trim((string)($parsed['title'] ?? '')) === '') {
             return ['ok' => false, 'status' => 422, 'error' => 'Aucune parole exploitable détectée dans cet enregistrement.'];
         }
@@ -191,7 +260,6 @@ final class GeminiVoiceService
                 $assignedUserId = $parsedAssignedId;
             }
         } elseif ($targetType === 'pending_task' && $parsedAssignedId === $currentUserId) {
-            // Un compte write en Vue Réunion peut s'auto-attribuer une tâche en attente ou la laisser non attribuée
             $assignedUserId = $currentUserId;
         }
 
@@ -237,9 +305,9 @@ final class GeminiVoiceService
         $configured = Config::geminiVoiceModel();
         $candidates = [
             $configured,
-            'gemini-3.5-flash-lite',
-            'gemini-3.1-flash-lite',
             'gemini-flash-lite-latest',
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
         ];
         return array_values(array_unique(array_filter($candidates, static fn(string $m): bool => $m !== '')));
     }
@@ -288,56 +356,45 @@ final class GeminiVoiceService
         string $currentUserName,
         bool $isAdmin,
         array $properties,
-        array $users
+        array $users,
+        ?string $preTranscribedText = null
     ): string {
         $propsJson = json_encode($properties, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
         $usersContext = $isAdmin
-            ? ('Associés disponibles (uniquement si un prénom/nom est mentionné) : ' . (json_encode($users, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]'))
-            : "L'utilisateur connecté ({$currentUserName}, id={$currentUserId}) n'est pas administrateur : assigned_user_id doit être null (sauf s'il demande explicitement de s'attribuer la tâche à lui-même en réunion : id={$currentUserId}).";
+            ? ('Associés : ' . (json_encode($users, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]'))
+            : "Non-admin ({$currentUserName}, id={$currentUserId}) : assigned_user_id=null (sauf auto-attribution en réunion id={$currentUserId}).";
 
         $typeRule = $forcePendingTask
-            ? "CONTRAINTE IMPÉRATIVE : L'utilisateur se trouve dans l'onglet Réunion. Tu DOIS obligatoirement choisir target_type=\"task\" (pour créer une tâche en attente du prochain sprint), même si la phrase ressemble à une discussion ou une question. status=\"todo\"."
+            ? 'ONGLET RÉUNION : target_type="task" obligatoire (tâche en attente sprint suivant), status="todo".'
             : <<<RULE
-Détermine target_type UNIQUEMENT à partir de ce que dit l'utilisateur (ne présume PAS "task" par défaut) :
-- Choisis "question" dès que l'utilisateur :
-  * prononce « question », « une question », « poser une question », « créer une question », « sujet de réunion », « point à arbitrer », « à décider ensemble » ;
-  * OU formule une interrogation / question ouverte ou fermée à trancher (« est-ce que… », « est-ce qu'on peut… », « peut-on… », « faut-il… », « doit-on… », « vaut-il mieux… », « comment gérer… », phrase terminée par « ? »), sauf s'il demande explicitement de créer une tâche.
-- Choisis "task" dès que l'utilisateur :
-  * demande explicitement de créer une tâche (« crée une tâche… », « ajoute une tâche… », « nouvelle tâche… ») ;
-  * OU dicte une action concrète à exécuter (« appeler… », « contacter… », « commander… », « changer la serrure… », « réparer… », « vérifier le… », « envoyer le devis… », « il faut faire… »).
-Exemples :
-- « Une question, est-ce qu'on peut rémunérer le compte courant d'associé ? » => target_type="question", title="Rémunération du compte courant d'associé ?"
-- « Est-ce qu'on change de prestataire de ménage au Studio Sud ? » => target_type="question", title="Changement de prestataire ménage — Studio Sud ?"
-- « Crée une tâche pour Camille : contacter le comptable pour le compte courant d'associé » => target_type="task", title="Contacter le comptable pour le compte courant d'associé"
-- « Changer les piles du détecteur de fumée au Studio Sud avant vendredi » => target_type="task", title="Changer les piles du détecteur de fumée"
+Choisis target_type uniquement selon le propos :
+- "question" si l'utilisateur dit « question / sujet de réunion / à arbitrer » ou formule une interrogation (« est-ce que… », « peut-on… », « faut-il… », « doit-on… », « comment… », « ? »), sauf demande explicite de créer une tâche.
+- "task" s'il demande une tâche (« crée/ajoute une tâche… ») ou dicte une action concrète (« appeler… », « réparer… », « commander… », « changer… », « vérifier… », « envoyer… »).
+Ex: « Une question, est-ce qu'on peut rémunérer le compte courant ? » => question ; « Crée une tâche pour Camille : contacter le comptable » => task.
 RULE;
 
+        $inputSection = $preTranscribedText !== null
+            ? "Dictée transcrite (corrige les fautes/noms propres de logements éventuels dans transcript) :\n« {$preTranscribedText} »"
+            : "Écoute attentivement l'audio en français (dictée directe ou instruction à l'IA).";
+
         return <<<PROMPT
-Tu es l'assistant vocal intelligent d'un tableau Kanban de gestion locative / conciergerie (Carré d'Hôtes).
-Écoute attentivement l'enregistrement audio en français et analyse son contenu.
+Assistant vocal Kanban (Carré d'Hôtes). {$inputSection}
+Date: {$todayDate} ({$weekday}) | Connecté: {$currentUserName} (id={$currentUserId})
+{$usersContext}
+Logements: {$propsJson}
 
-L'utilisateur peut soit :
-1) Dicter directement une tâche ou une question ;
-2) Te donner des instructions d'assistant (ex: « Crée une tâche pour Camille… », « Pose une question sur… », « Rédige les notes en expliquant que… »).
-
-Contexte temporel :
-- Date du jour : {$todayDate} ({$weekday})
-- Utilisateur connecté : {$currentUserName} (id={$currentUserId})
-- {$usersContext}
-- Logements actifs : {$propsJson}
-
-Règles de structuration :
+Règles:
 1. {$typeRule}
-2. transcript : transcription fidèle et ponctuée de ce qui a été dit.
-3. title : intitulé clair, actionnable et concis (max 120 caractères, jamais tronqué au milieu d'un mot, sans préfixe « Tâche : » ni « Question : »).
-4. description : description / notes détaillées (pour une tâche) ou détails & arguments (pour une question). Reformule proprement les instructions éventuelles. Laisse une chaîne vide "" s'il n'y a rien de plus à préciser au-delà du titre.
-5. priority : "high" si urgent/prioritaire/bloquant/vite, "low" si secondaire/non urgent, sinon "medium".
-6. status : "todo" par défaut (ou "in_progress" / "blocked" / "done" uniquement si explicitement précisé pour une tâche hors réunion).
-7. due_date : date YYYY-MM-DD si une échéance est mentionnée (« demain », « vendredi prochain », « le 12 décembre », etc.), sinon null.
-8. property_ids & all_properties : si un ou plusieurs logements de la liste sont cités, renseigne leurs id exacts dans property_ids ; si l'utilisateur vise « tous les logements » / « chaque appartement », mets all_properties=true et property_ids=[]. Pour une question, laisse property_ids=[] et all_properties=false.
-9. assigned_user_id : renseigne l'id exact de l'associé cité (uniquement selon les règles de rôle ci-dessus), sinon null.
-10. is_starred : true uniquement si l'utilisateur demande de mettre en avant / épingler / marquer comme prioritaire en séance, sinon false.
-11. subtasks : si plusieurs étapes concrètes ou une checklist sont énumérées pour une tâche, extrais chaque étape courte dans ce tableau ; sinon [].
+2. transcript: transcription fidèle et ponctuée.
+3. title: intitulé concis (<=120 car., sans préfixe « Tâche : » / « Question : »).
+4. description: notes (tâche) ou détails (question), "" si superflu.
+5. priority: "high" (urgent/bloquant), "low" (secondaire), sinon "medium".
+6. status: "todo" (ou in_progress/blocked/done si précisé).
+7. due_date: YYYY-MM-DD si échéance mentionnée, sinon null.
+8. property_ids & all_properties: ids des logements cités (all_properties=true si tous). Vide/false si question.
+9. assigned_user_id: id associé cité selon droits ci-dessus, sinon null.
+10. is_starred: true uniquement si mise en avant demandée, sinon false.
+11. subtasks: étapes énumérées pour une tâche, sinon [].
 PROMPT;
     }
 
@@ -430,7 +487,6 @@ PROMPT;
             return 'question';
         }
 
-        // Question directe (forme interrogative claire sans demande d'action/tâche)
         $looksInterrogative = str_ends_with($norm, '?')
             || (bool)preg_match('/^(est[- ]ce qu|peut[- ]on|pouvons[- ]nous|doit[- ]on|devons[- ]nous|faut[- ]il|vaut[- ]il mieux|pourrait[- ]on|pourrions[- ]nous)\b/iu', $norm);
         $isPoliteTaskCommand = (bool)preg_match(

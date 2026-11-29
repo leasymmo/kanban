@@ -1278,6 +1278,7 @@ export const App: React.FC = () => {
         <VoiceAssistantDock
           voiceState={voiceAssistant.voiceState}
           elapsedSeconds={voiceAssistant.elapsedSeconds}
+          liveTranscript={voiceAssistant.liveTranscript}
           aiAvailable={aiSimilarityAvailable}
           contextTab={activeTab}
           onStartFromButton={() => {

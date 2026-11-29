@@ -5,6 +5,7 @@ import { VoiceAssistantState } from '../hooks/useVoiceAssistant';
 interface VoiceAssistantDockProps {
   voiceState: VoiceAssistantState;
   elapsedSeconds: number;
+  liveTranscript?: string;
   aiAvailable: boolean;
   contextTab: 'tasks' | 'questions' | 'meeting';
   onStartFromButton: () => void;
@@ -25,6 +26,7 @@ function formatTimer(totalSec: number): string {
 export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
   voiceState,
   elapsedSeconds,
+  liveTranscript = '',
   aiAvailable,
   contextTab,
   onStartFromButton,
@@ -41,15 +43,19 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
       <div
         role="status"
         aria-live="polite"
-        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] cdh-glass-overlay rounded-full pl-3.5 pr-2 py-2 flex items-center gap-2.5 shadow-lg border border-[var(--cdh-accent)]/30"
+        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] max-w-[calc(100vw-1.5rem)] cdh-glass-overlay rounded-full pl-3.5 pr-2 py-2 flex items-center gap-2.5 shadow-lg border border-[var(--cdh-accent)]/30"
       >
         <span className="w-7 h-7 rounded-full bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] flex items-center justify-center shrink-0">
           <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.25} />
         </span>
-        <div className="flex flex-col leading-tight pr-1">
+        <div className="flex flex-col leading-tight pr-1 min-w-0">
           <span className="text-xs font-bold text-[var(--cdh-text-primary)]">Analyse IA…</span>
-          <span className="text-[10.5px] text-[var(--cdh-text-secondary)]">
-            {contextTab === 'meeting' ? 'Préparation tâche en attente' : 'Détection & pré-remplissage'}
+          <span className="text-[10.5px] text-[var(--cdh-text-secondary)] truncate max-w-[190px] sm:max-w-[280px]">
+            {liveTranscript
+              ? `« ${liveTranscript} »`
+              : contextTab === 'meeting'
+              ? 'Préparation tâche en attente'
+              : 'Détection & pré-remplissage'}
           </span>
         </div>
         <button
@@ -57,7 +63,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           onClick={onCancel}
           aria-label="Annuler l'analyse vocale"
           title="Annuler"
-          className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer"
+          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" strokeWidth={2} />
         </button>
@@ -70,18 +76,20 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
       <div
         role="status"
         aria-live="polite"
-        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] cdh-glass-overlay rounded-full pl-3 pr-2 py-1.5 flex items-center gap-2.5 shadow-lg border border-[var(--cdh-danger-accent)]/40"
+        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] max-w-[calc(100vw-1.5rem)] cdh-glass-overlay rounded-full pl-3 pr-2 py-1.5 flex items-center gap-2.5 shadow-lg border border-[var(--cdh-danger-accent)]/40"
       >
         <span className="relative flex h-3 w-3 shrink-0" aria-hidden="true">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--cdh-danger-accent)] opacity-75" />
           <span className="relative inline-flex rounded-full h-3 w-3 bg-[var(--cdh-danger-accent)]" />
         </span>
 
-        <div className="flex flex-col leading-tight min-w-[78px]">
+        <div className="flex flex-col leading-tight min-w-[78px] max-w-[170px] sm:max-w-[280px]">
           <span className="text-xs font-bold text-[var(--cdh-danger)] tabular-nums">
             {formatTimer(elapsedSeconds)}
           </span>
-          <span className="text-[10.5px] text-[var(--cdh-text-secondary)]">Écoute en cours…</span>
+          <span className="text-[10.5px] text-[var(--cdh-text-secondary)] truncate">
+            {liveTranscript ? `« ${liveTranscript} »` : 'Écoute en cours…'}
+          </span>
         </div>
 
         <button

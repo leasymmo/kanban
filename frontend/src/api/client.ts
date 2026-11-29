@@ -504,23 +504,22 @@ export const api = {
     });
   },
 
-  // Assistant vocal IA
+  // Assistant vocal IA (mode texte temps réel ultra-rapide ou audio compressé)
   async createVoiceDraft(
-    payload: {
-      audioBlob: Blob;
-      mimeType: string;
-      contextTab: 'tasks' | 'questions' | 'meeting';
-      sprintId?: number | null;
-    },
+    payload:
+      | {
+          transcriptText: string;
+          contextTab: 'tasks' | 'questions' | 'meeting';
+          sprintId?: number | null;
+        }
+      | {
+          audioBlob: Blob;
+          mimeType: string;
+          contextTab: 'tasks' | 'questions' | 'meeting';
+          sprintId?: number | null;
+        },
     signal?: AbortSignal
   ) {
-    const ext = payload.mimeType.includes('mp4')
-      ? 'm4a'
-      : payload.mimeType.includes('aac')
-      ? 'aac'
-      : payload.mimeType.includes('ogg')
-      ? 'ogg'
-      : 'webm';
     const now = new Date();
     const yyyy = now.getFullYear();
     const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -528,6 +527,28 @@ export const api = {
     const clientDate = `${yyyy}-${mm}-${dd}`;
     const weekdays = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
     const clientWeekday = weekdays[now.getDay()] || '';
+
+    if ('transcriptText' in payload) {
+      return request<VoiceDraftResponse>('/ai/voice-draft', {
+        method: 'POST',
+        body: JSON.stringify({
+          transcript_text: payload.transcriptText,
+          context_tab: payload.contextTab,
+          sprint_id: payload.sprintId || undefined,
+          client_date: clientDate,
+          client_weekday: clientWeekday,
+        }),
+        signal,
+      });
+    }
+
+    const ext = payload.mimeType.includes('mp4')
+      ? 'm4a'
+      : payload.mimeType.includes('aac')
+      ? 'aac'
+      : payload.mimeType.includes('ogg')
+      ? 'ogg'
+      : 'webm';
 
     const formData = new FormData();
     formData.append('audio', payload.audioBlob, `voice-memo.${ext}`);

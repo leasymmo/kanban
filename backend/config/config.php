@@ -58,7 +58,7 @@ return [
     'ai' => [
         'gemini_api_key' => getenv('GEMINI_API_KEY') ?: '',
         'gemini_embedding_model' => getenv('GEMINI_EMBEDDING_MODEL') ?: 'gemini-embedding-001',
-        'gemini_voice_model' => getenv('GEMINI_VOICE_MODEL') ?: 'gemini-3.5-flash-lite',
+        'gemini_voice_model' => getenv('GEMINI_VOICE_MODEL') ?: 'gemini-flash-lite-latest',
         'embedding_dimensions' => (int)(getenv('GEMINI_EMBEDDING_DIMENSIONS') ?: 768),
     ]
 ];

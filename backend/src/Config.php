@@ -48,8 +48,8 @@ final class Config
     public static function geminiVoiceModel(): string
     {
         $config = self::all();
-        $model = trim((string)($config['ai']['gemini_voice_model'] ?? 'gemini-3.5-flash-lite'));
-        return $model !== '' ? $model : 'gemini-3.5-flash-lite';
+        $model = trim((string)($config['ai']['gemini_voice_model'] ?? 'gemini-flash-lite-latest'));
+        return $model !== '' ? $model : 'gemini-flash-lite-latest';
     }
 
     public static function embeddingDimensions(): int

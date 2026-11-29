@@ -86,7 +86,7 @@ return [
     'ai' => [
         'gemini_api_key' => '${GEMINI_KEY}',
         'gemini_embedding_model' => '${GEMINI_MODEL:-gemini-embedding-001}',
-        'gemini_voice_model' => '${GEMINI_VOICE_MODEL:-gemini-3.5-flash-lite}',
+        'gemini_voice_model' => '${GEMINI_VOICE_MODEL:-gemini-flash-lite-latest}',
         'embedding_dimensions' => ${GEMINI_DIMS:-768},
     ]
 ];
