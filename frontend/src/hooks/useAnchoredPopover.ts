@@ -89,6 +89,7 @@ export function useAnchoredPopover({
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
     window.addEventListener('resize', schedulePositionUpdate);
+    window.visualViewport?.addEventListener('resize', schedulePositionUpdate);
     window.addEventListener('scroll', schedulePositionUpdate, { passive: true, capture: true });
 
     return () => {
@@ -99,6 +100,7 @@ export function useAnchoredPopover({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', schedulePositionUpdate);
+      window.visualViewport?.removeEventListener('resize', schedulePositionUpdate);
       window.removeEventListener('scroll', schedulePositionUpdate, true);
     };
   }, [isOpen, onClose, triggerRef, popoverRef, schedulePositionUpdate]);

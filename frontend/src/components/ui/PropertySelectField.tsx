@@ -91,6 +91,7 @@ export const PropertySelectField: React.FC<PropertySelectFieldProps> = ({
           properties={properties}
           selectedIds={selectedPropertyIds}
           onToggle={onToggleSelectedProperty}
+          onSelectNone={onSelectNone}
         />
       )}
     </div>
