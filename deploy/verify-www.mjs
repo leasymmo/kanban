@@ -640,7 +640,7 @@ async function runBrowserE2E(chromePath) {
           start() {
             this.state = 'recording';
             setTimeout(() => {
-              this.ondataavailable?.({ data: new Blob([new Uint8Array([1,2,3,4])], { type: 'audio/webm' }) });
+              this.ondataavailable?.({ data: new Blob([new Uint8Array(512)], { type: 'audio/webm' }) });
             }, 60);
           }
           stop() {
