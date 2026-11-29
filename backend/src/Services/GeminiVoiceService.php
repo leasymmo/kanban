@@ -62,7 +62,6 @@ final class GeminiVoiceService
         }
 
         $prompt = self::buildPrompt(
-            $contextTab,
             $forcePendingTask,
             $resolvedDate,
             $weekday,
@@ -144,17 +143,11 @@ final class GeminiVoiceService
         }
 
         $rawTarget = strtolower(trim((string)($parsed['target_type'] ?? 'task')));
-        if ($forcePendingTask) {
-            $targetType = 'pending_task';
-        } elseif ($rawTarget === 'question') {
-            $targetType = 'question';
-        } else {
-            $targetType = 'task';
-        }
+        $targetType = self::resolveTargetType($rawTarget, $transcript, $forcePendingTask);
 
-        $title = self::sanitizeSingleLine((string)($parsed['title'] ?? ''), 255);
+        $title = self::cleanGeneratedTitle((string)($parsed['title'] ?? ''), $targetType);
         if ($title === '' && $transcript !== '') {
-            $title = self::sanitizeSingleLine($transcript, 255);
+            $title = self::cleanGeneratedTitle($transcript, $targetType);
         }
         $description = trim((string)($parsed['description'] ?? ''));
 
@@ -288,7 +281,6 @@ final class GeminiVoiceService
      * @param array<int, array{id: int, name: string}> $users
      */
     private static function buildPrompt(
-        string $contextTab,
         bool $forcePendingTask,
         string $todayDate,
         string $weekday,
@@ -305,7 +297,20 @@ final class GeminiVoiceService
 
         $typeRule = $forcePendingTask
             ? "CONTRAINTE IMPÉRATIVE : L'utilisateur se trouve dans l'onglet Réunion. Tu DOIS obligatoirement choisir target_type=\"task\" (pour créer une tâche en attente du prochain sprint), même si la phrase ressemble à une discussion ou une question. status=\"todo\"."
-            : "Détermine target_type : choisis \"question\" si l'utilisateur pose une question à arbitrer en réunion ou demande explicitement de créer une question / un sujet de réunion ; choisis \"task\" s'il s'agit d'une action à faire ou si une création de tâche est demandée. (L'onglet actuellement affiché est \"{$contextTab}\", à n'utiliser qu'en cas de réelle ambiguïté.)";
+            : <<<RULE
+Détermine target_type UNIQUEMENT à partir de ce que dit l'utilisateur (ne présume PAS "task" par défaut) :
+- Choisis "question" dès que l'utilisateur :
+  * prononce « question », « une question », « poser une question », « créer une question », « sujet de réunion », « point à arbitrer », « à décider ensemble » ;
+  * OU formule une interrogation / question ouverte ou fermée à trancher (« est-ce que… », « est-ce qu'on peut… », « peut-on… », « faut-il… », « doit-on… », « vaut-il mieux… », « comment gérer… », phrase terminée par « ? »), sauf s'il demande explicitement de créer une tâche.
+- Choisis "task" dès que l'utilisateur :
+  * demande explicitement de créer une tâche (« crée une tâche… », « ajoute une tâche… », « nouvelle tâche… ») ;
+  * OU dicte une action concrète à exécuter (« appeler… », « contacter… », « commander… », « changer la serrure… », « réparer… », « vérifier le… », « envoyer le devis… », « il faut faire… »).
+Exemples :
+- « Une question, est-ce qu'on peut rémunérer le compte courant d'associé ? » => target_type="question", title="Rémunération du compte courant d'associé ?"
+- « Est-ce qu'on change de prestataire de ménage au Studio Sud ? » => target_type="question", title="Changement de prestataire ménage — Studio Sud ?"
+- « Crée une tâche pour Camille : contacter le comptable pour le compte courant d'associé » => target_type="task", title="Contacter le comptable pour le compte courant d'associé"
+- « Changer les piles du détecteur de fumée au Studio Sud avant vendredi » => target_type="task", title="Changer les piles du détecteur de fumée"
+RULE;
 
         return <<<PROMPT
 Tu es l'assistant vocal intelligent d'un tableau Kanban de gestion locative / conciergerie (Carré d'Hôtes).
@@ -390,6 +395,65 @@ PROMPT;
             }
         }
         return null;
+    }
+
+    /**
+     * Affine la classification tâche/question en combinant la décision du modèle
+     * et des marqueurs linguistiques explicites sur la transcription française.
+     *
+     * @return 'task'|'pending_task'|'question'
+     */
+    private static function resolveTargetType(string $rawTarget, string $transcript, bool $forcePendingTask): string
+    {
+        if ($forcePendingTask) {
+            return 'pending_task';
+        }
+
+        $norm = mb_strtolower(trim($transcript), 'UTF-8');
+        if ($norm === '') {
+            return $rawTarget === 'question' ? 'question' : 'task';
+        }
+
+        $explicitTask = (bool)preg_match(
+            '/\b(cr[ée]+e?[rz]?|ajout[ée]+e?[rz]?|nouvelle|fais|faire|mets?|mettre|not[ée]+e?[rz]?)\s+(?:une?\s+)?t[aâ]che\b|\bt[aâ]che\s*[:,\-]/iu',
+            $norm
+        );
+        if ($explicitTask) {
+            return 'task';
+        }
+
+        $explicitQuestion = (bool)preg_match(
+            '/^\s*(?:une\s+)?question\b|\b(poser|cr[ée]+e?[rz]?|ajout[ée]+e?[rz]?|nouvelle|not[ée]+e?[rz]?)\s+(?:une?\s+)?question\b|\b(sujet de r[ée]union|[àa] arbitrer|[àa] d[ée]cider en s[ée]ance)\b/iu',
+            $norm
+        );
+        if ($explicitQuestion) {
+            return 'question';
+        }
+
+        // Question directe (forme interrogative claire sans demande d'action/tâche)
+        $looksInterrogative = str_ends_with($norm, '?')
+            || (bool)preg_match('/^(est[- ]ce qu|peut[- ]on|pouvons[- ]nous|doit[- ]on|devons[- ]nous|faut[- ]il|vaut[- ]il mieux|pourrait[- ]on|pourrions[- ]nous)\b/iu', $norm);
+        $isPoliteTaskCommand = (bool)preg_match(
+            '/\b(peux[- ]tu|pourrais[- ]tu|est[- ]ce que tu peux|tu peux)\s+(cr[ée]+er|ajouter|mettre|noter|faire)\b/iu',
+            $norm
+        );
+
+        if ($looksInterrogative && !$isPoliteTaskCommand) {
+            return 'question';
+        }
+
+        return $rawTarget === 'question' ? 'question' : 'task';
+    }
+
+    private static function cleanGeneratedTitle(string $value, string $targetType): string
+    {
+        $clean = self::sanitizeSingleLine($value, 255);
+        if ($targetType === 'question') {
+            $clean = (string)preg_replace('/^(?:(?:une\s+)?question\s*[:,\-–]\s*)/iu', '', $clean);
+        } else {
+            $clean = (string)preg_replace('/^(?:(?:une\s+)?t[aâ]che\s*[:,\-–]\s*)/iu', '', $clean);
+        }
+        return self::sanitizeSingleLine($clean, 255);
     }
 
     private static function sanitizeSingleLine(string $value, int $maxChars): string
