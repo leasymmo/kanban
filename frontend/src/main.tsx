@@ -15,6 +15,22 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 
+// Recharger automatiquement une seule fois si un chunk lazy Vite a changé après un déploiement
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', () => {
+    try {
+      const key = 'cdh_preload_reload_at';
+      const last = Number(sessionStorage.getItem(key) || '0');
+      if (!last || Date.now() - last > 15000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    } catch {
+      window.location.reload();
+    }
+  });
+}
+
 // Empêcher le zoom par pincement sur iOS Safari / PWA standalone
 if (typeof document !== 'undefined') {
   const preventPinchZoom = (e: Event) => e.preventDefault();

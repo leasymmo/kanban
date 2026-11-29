@@ -165,6 +165,10 @@ cat << 'EOF' > "$BUILD_DIR/.htaccess"
     # Redirection des requêtes API vers api/index.php
     RewriteRule ^api/(.*)$ api/index.php [QSA,L]
 
+    # Ne jamais renvoyer index.html (200 text/html) pour un asset manquant (évite l'empoisonnement du cache CDN/SW)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^(assets|icons|uploads)/ - [R=404,L]
+
     # Redirection SPA React pour toutes les autres requêtes
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
@@ -180,9 +184,9 @@ cat << 'EOF' > "$BUILD_DIR/.htaccess"
         Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
 
-    <Files "sw.js">
+    <FilesMatch "^(index\.html|sw\.js)$">
         Header set Cache-Control "no-cache, must-revalidate"
-    </Files>
+    </FilesMatch>
 </IfModule>
 EOF
 

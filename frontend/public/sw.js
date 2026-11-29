@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kanban-cdh-v1';
+const CACHE_NAME = 'kanban-cdh-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -27,7 +27,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('text/html')) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
           }
@@ -40,13 +41,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Assets statiques (JS, CSS, icônes) : stale-while-revalidate sans rejet non géré hors-ligne
+  // Assets statiques (JS, CSS, icônes) : stale-while-revalidate sans jamais mettre en cache une réponse HTML d'erreur
   if (url.pathname.includes('/assets/') || url.pathname.includes('/icons/')) {
     event.respondWith(
       caches.match(req).then((cached) => {
         const networkFetch = fetch(req)
           .then((res) => {
-            if (res.ok) {
+            const contentType = res.headers.get('content-type') || '';
+            const isHtmlFallback = contentType.includes('text/html');
+            if (res.ok && !isHtmlFallback) {
               const clone = res.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
             }
