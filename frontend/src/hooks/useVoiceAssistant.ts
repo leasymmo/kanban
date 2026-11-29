@@ -36,6 +36,7 @@ interface SpeechRecognitionInstance {
   continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
+  processLocally?: boolean;
   onstart: (() => void) | null;
   onaudiostart: (() => void) | null;
   onsoundstart: (() => void) | null;
@@ -48,7 +49,12 @@ interface SpeechRecognitionInstance {
   abort: () => void;
 }
 
-type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+type SpeechRecognitionConstructor = (new () => SpeechRecognitionInstance) & {
+  available?: (options: {
+    langs: string[];
+    processLocally?: boolean;
+  }) => Promise<string | boolean>;
+};
 
 function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -66,6 +72,11 @@ function isIOSWebKit(): boolean {
     /iPad|iPhone|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
   );
+}
+
+function isFirefoxDesktop(): boolean {
+  if (typeof navigator === 'undefined' || isIOSWebKit()) return false;
+  return /Firefox\//i.test(navigator.userAgent || '');
 }
 
 function getSupportedAudioMimeType(): string {
@@ -151,6 +162,8 @@ export function useVoiceAssistant({
   const speechTranscriptRef = useRef('');
   const speechUnsupportedRef = useRef(false);
   const preferAudioNextTapRef = useRef(false);
+  const iosSpeechConsumedRef = useRef(false);
+  const firefoxModelReadyRef = useRef<boolean | null>(null);
   const speechStoppingRef = useRef(false);
   const speechStartedRef = useRef(false);
   const speechAudioSignalRef = useRef(false);
@@ -190,8 +203,42 @@ export function useVoiceAssistant({
   }, []);
 
   const syncSpeechFallbackIndicator = useCallback(() => {
-    setSpeechBlocked(speechUnsupportedRef.current || preferAudioNextTapRef.current);
+    setSpeechBlocked(
+      speechUnsupportedRef.current ||
+        preferAudioNextTapRef.current ||
+        (isIOSWebKit() && iosSpeechConsumedRef.current) ||
+        (isFirefoxDesktop() && firefoxModelReadyRef.current === false)
+    );
   }, []);
+
+  const refreshFirefoxSpeechAvailability = useCallback(async () => {
+    if (!isFirefoxDesktop()) return;
+    const SpeechCtor = getSpeechRecognitionCtor();
+    if (!SpeechCtor || typeof SpeechCtor.available !== 'function') {
+      firefoxModelReadyRef.current = null;
+      return;
+    }
+    try {
+      const status = await SpeechCtor.available({
+        langs: ['fr-FR'],
+        processLocally: true,
+      });
+      firefoxModelReadyRef.current = status === 'available' || status === true;
+    } catch {
+      firefoxModelReadyRef.current = false;
+    }
+    syncSpeechFallbackIndicator();
+  }, [syncSpeechFallbackIndicator]);
+
+  useEffect(() => {
+    if (!enabled || !isFirefoxDesktop()) return;
+    void refreshFirefoxSpeechAvailability();
+    const handleFocus = () => {
+      void refreshFirefoxSpeechAvailability();
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [enabled, refreshFirefoxSpeechAvailability]);
 
   const stopTimer = useCallback(() => {
     if (timerIntervalRef.current !== null) {
@@ -568,6 +615,15 @@ export function useVoiceAssistant({
 
       if (text.length < 2) {
         resetToIdle();
+        if (isFirefoxDesktop() && elapsedMs >= 700) {
+          speechUnsupportedRef.current = true;
+          syncSpeechFallbackIndicator();
+          onInfoRef.current?.(
+            'Reconnaissance locale Firefox inactive — mode audio activé pour les prochains enregistrements.'
+          );
+          return;
+        }
+
         const shouldSwitchToAudio =
           elapsedMs >= 700 && (isIOSWebKit() || !hadAudioSignal || lastError !== '');
 
@@ -719,16 +775,29 @@ export function useVoiceAssistant({
 
       const preferAudioThisTap = preferAudioNextTapRef.current;
       preferAudioNextTapRef.current = false;
+
+      const iosDevice = isIOSWebKit();
+      const firefoxDesktop = isFirefoxDesktop();
+      // Sur iOS WebKit (Safari, PWA, Firefox iOS), la 2e session SpeechRecognition échoue tant que la page n'est pas rechargée
+      const iosSecondSessionBlocked = iosDevice && iosSpeechConsumedRef.current;
+      // Sur Firefox Desktop, n'utiliser SpeechRecognition que si le modèle local fr-FR est réellement prêt
+      const firefoxModelBlocked = firefoxDesktop && firefoxModelReadyRef.current === false;
+
+      if (firefoxDesktop) {
+        void refreshFirefoxSpeechAvailability();
+      }
       syncSpeechFallbackIndicator();
 
       const SpeechCtor =
-        !speechUnsupportedRef.current && !preferAudioThisTap
+        !speechUnsupportedRef.current &&
+        !preferAudioThisTap &&
+        !iosSecondSessionBlocked &&
+        !firefoxModelBlocked
           ? getSpeechRecognitionCtor()
           : null;
       const inSpeechCooldown = Date.now() < speechCooldownUntilRef.current;
 
       if (SpeechCtor && !inSpeechCooldown) {
-        const iosDevice = isIOSWebKit();
         try {
           const rec = new SpeechCtor();
           rec.lang = 'fr-FR';
@@ -736,6 +805,9 @@ export function useVoiceAssistant({
           rec.continuous = !iosDevice;
           rec.interimResults = true;
           rec.maxAlternatives = 1;
+          if (firefoxDesktop && 'processLocally' in rec) {
+            rec.processLocally = true;
+          }
 
           speechRecRef.current = rec;
           speechTranscriptRef.current = '';
@@ -866,6 +938,10 @@ export function useVoiceAssistant({
 
           // Lancement strictement synchrone dans le geste utilisateur (aucun await préalable)
           rec.start();
+          if (iosDevice) {
+            iosSpeechConsumedRef.current = true;
+            syncSpeechFallbackIndicator();
+          }
           startTimerLoop(() => stopRecordingAndSend());
 
           speechStartWatchdogRef.current = window.setTimeout(() => {
@@ -894,6 +970,7 @@ export function useVoiceAssistant({
       aiAvailable,
       enabled,
       finalizeSpeechStop,
+      refreshFirefoxSpeechAvailability,
       resetToIdle,
       startMediaRecorder,
       startTimerLoop,
