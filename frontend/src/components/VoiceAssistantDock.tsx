@@ -7,7 +7,6 @@ interface VoiceAssistantDockProps {
   elapsedSeconds: number;
   liveTranscript?: string;
   captureMode?: VoiceCaptureMode | null;
-  isAudioFallback?: boolean;
   aiAvailable: boolean;
   contextTab: 'tasks' | 'questions' | 'meeting';
   onStartFromButton: () => void;
@@ -30,7 +29,6 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
   elapsedSeconds,
   liveTranscript = '',
   captureMode = null,
-  isAudioFallback = false,
   aiAvailable,
   contextTab,
   onStartFromButton,
@@ -140,7 +138,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
         aria-keyshortcuts="m"
         title={
           aiAvailable
-            ? `${contextHint}${isAudioFallback ? ' (mode audio actif)' : ''} — Maintenez la touche M ou cliquez ici`
+            ? `${contextHint} — Maintenez la touche M ou cliquez ici`
             : 'Assistant vocal indisponible : clé API Gemini manquante sur le serveur'
         }
         onClick={onStartFromButton}

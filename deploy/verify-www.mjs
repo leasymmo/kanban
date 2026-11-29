@@ -627,14 +627,17 @@ async function runBrowserE2E(chromePath) {
     });
     await new Promise((r) => setTimeout(r, 800));
 
-    // Injecter mocks SpeechRecognition + MediaRecorder + getUserMedia dans la page
+    // Parcours A (Chrome Desktop) : SpeechRecognition -> JSON texte sans audio, puis repli sur erreur network -> MediaRecorder
     await cdp.send('Runtime.evaluate', {
       expression: `(() => {
-        window.__voiceMockEmitText = true;
+        window.__speechCalls = 0;
+        window.__gumCalls = 0;
+        window.__speechMockError = null;
         window.navigator.mediaDevices = window.navigator.mediaDevices || {};
-        window.navigator.mediaDevices.getUserMedia = async () => ({
-          getTracks: () => [{ stop: () => {} }],
-        });
+        window.navigator.mediaDevices.getUserMedia = async () => {
+          window.__gumCalls += 1;
+          return { getTracks: () => [{ stop: () => {} }] };
+        };
         window.MediaRecorder = class {
           constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; this.ondataavailable = null; this.onstop = null; }
           start() {
@@ -652,46 +655,40 @@ async function runBrowserE2E(chromePath) {
         window.SpeechRecognition = class {
           constructor() { this.lang = 'fr-FR'; this.continuous = false; this.interimResults = true; }
           start() {
+            window.__speechCalls += 1;
             setTimeout(() => {
-              this.onstart?.();
-              if (window.__voiceMockEmitText) {
-                this.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'Question pour Adrien faut-il changer le code ?' } }] });
+              if (window.__speechMockError) {
+                this.onerror?.({ error: window.__speechMockError });
+                return;
               }
+              this.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'Question pour Adrien faut-il changer le code ?' } }] });
             }, 50);
           }
           stop() { setTimeout(() => this.onend?.(), 40); }
-          abort() { setTimeout(() => this.onend?.(), 10); }
+          abort() {}
         };
       })()`,
     });
 
     const getMicExpr = `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && /Assistant vocal|Arrêter et analyser la dictée/i.test((b.getAttribute('aria-label')||'')))`;
-    const btnCheck1 = await cdp.send('Runtime.evaluate', {
-      expression: `JSON.stringify({ label: (${getMicExpr})?.getAttribute('aria-label') || null, allButtons: Array.from(document.querySelectorAll('button')).map(b => b.getAttribute('aria-label') || b.textContent?.trim()).filter(Boolean) })`,
-      returnByValue: true,
-    });
-    // Essai 1 : texte détecté => envoi texte seul sans audio + bascule vers Questions avant ouverture modale
+    // Essai 1 : Parcours A (Chrome) -> texte seul sans toucher au MediaRecorder + bascule vers Questions avant ouverture modale
     await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
     await new Promise((r) => setTimeout(r, 450));
-    const midStatus = await cdp.send('Runtime.evaluate', {
-      expression: `JSON.stringify({ status: document.querySelector('[role="status"]')?.textContent || '', labelAfterClick1: (${getMicExpr})?.getAttribute('aria-label') || null })`,
-      returnByValue: true,
-    });
     await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
     await new Promise((r) => setTimeout(r, 1200));
+
     const qModalSnap = await cdp.send('Runtime.evaluate', {
       expression: `JSON.stringify({
         ok: Array.from(document.querySelectorAll('input, textarea')).some(el => el.value.includes('Nouvelle question vocale')),
-        vals: Array.from(document.querySelectorAll('input, textarea')).map(el => el.value),
-        status: document.querySelector('[role="status"]')?.textContent || '',
-        body: document.body.innerText.slice(0, 260),
-        btnCheck1: ${JSON.stringify(btnCheck1.result.value)},
-        midStatus: ${JSON.stringify(midStatus.result.value)}
+        gumCalls: window.__gumCalls,
+        speechCalls: window.__speechCalls,
       })`,
       returnByValue: true,
     });
     const qModalParsed = JSON.parse(qModalSnap.result.value);
-    assert(qModalParsed.ok, `La dictée question n’a pas ouvert la modale préremplie (reqs=${ctrl.voiceRequests.length}) details=${qModalSnap.result.value}`);
+    assert(qModalParsed.ok, `La dictée question n’a pas ouvert la modale préremplie (${qModalSnap.result.value})`);
+    assert.equal(qModalParsed.gumCalls, 0, 'Chrome Desktop ne doit pas ouvrir getUserMedia/MediaRecorder quand SpeechRecognition fonctionne');
+    assert.equal(qModalParsed.speechCalls, 1, 'Chrome Desktop devait invoquer SpeechRecognition une fois');
 
     // Fermer la modale
     await cdp.send('Runtime.evaluate', {
@@ -699,20 +696,34 @@ async function runBrowserE2E(chromePath) {
     });
     await new Promise((r) => setTimeout(r, 300));
 
-    // Essai 2 : SpeechRecognition muet => bascule immédiate sur MediaRecorder déjà démarré
-    await cdp.send('Runtime.evaluate', { expression: `window.__voiceMockEmitText = false; ${getMicExpr}?.click();` });
+    // Essai 2 : Erreur bloquante network -> verrouille speechDisabled=true sans boucle
+    await cdp.send('Runtime.evaluate', { expression: `window.__speechMockError = 'network'; ${getMicExpr}?.click();` });
+    await new Promise((r) => setTimeout(r, 500));
+
+    // Essai 3 : Repli direct vers MediaRecorder (SpeechRecognition n'est plus invoqué)
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click();` });
     await new Promise((r) => setTimeout(r, 450));
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click();` });
     await new Promise((r) => setTimeout(r, 1200));
 
+    const postMetrics = JSON.parse(
+      (
+        await cdp.send('Runtime.evaluate', {
+          expression: `JSON.stringify({ gumCalls: window.__gumCalls, speechCalls: window.__speechCalls })`,
+          returnByValue: true,
+        })
+      ).result.value
+    );
+    assert.equal(postMetrics.speechCalls, 2, `SpeechRecognition ne doit plus être rappelé après network (attendu 2, reçu ${postMetrics.speechCalls})`);
+    assert.equal(postMetrics.gumCalls, 1, `MediaRecorder devait s’exécuter au repli (attendu 1, reçu ${postMetrics.gumCalls})`);
     assert.equal(ctrl.voiceRequests.length, 2, `Attendu 2 requêtes voice-draft, reçu ${ctrl.voiceRequests.length}`);
-    assert.equal(ctrl.voiceRequests[0].hasAudio, false, 'Essai 1 avec texte non vide ne devait pas envoyer l’audio');
-    assert.equal(ctrl.voiceRequests[1].hasAudio, true, 'Essai 2 avec texte vide devait envoyer l’audio enregistré simultanément');
+    assert.equal(ctrl.voiceRequests[0].hasAudio, false, 'Essai 1 Chrome ne devait pas envoyer d’audio');
+    assert.equal(ctrl.voiceRequests[1].hasAudio, true, 'Essai 3 après repli devait envoyer l’audio MediaRecorder');
 
     assert.equal(errors.length, 0, `Exceptions JS détectées : ${errors.join(' | ')}`);
     assert.equal(consoleErrors.length, 0, `Erreurs console détectées : ${consoleErrors.join(' | ')}`);
     assert.equal(failedReqs.length, 0, `Requêtes échouées : ${failedReqs.join(' | ')}`);
-    console.log('✅ Chrome E2E OK (auth, SW upgrade, 301 in-scope, onglets, dictée dual-capture texte/audio)');
+    console.log('✅ Chrome E2E OK (Parcours A SpeechRecognition -> JSON + repli network vers Parcours B MediaRecorder)');
   } finally {
     cdp.close();
     proc.kill('SIGKILL');
@@ -722,11 +733,11 @@ async function runBrowserE2E(chromePath) {
   }
 }
 
-async function runIOSSafariE2E(chromePath) {
-  const port = 8794;
+async function runParcoursBAudioE2E(chromePath, options) {
+  const { label, port, userAgent, platform, width, height, mobile, expectedMime, attempts } = options;
   const ctrl = await startMockServer(port);
-  const userDataDir = fs.mkdtempSync('/tmp/cdh-verify-ios-');
-  const debugPort = 9450 + Math.floor(Math.random() * 300);
+  const userDataDir = fs.mkdtempSync(`/tmp/cdh-verify-${label.toLowerCase().replace(/[^a-z0-9]/g, '')}-`);
+  const debugPort = 9450 + Math.floor(Math.random() * 350);
   const { proc, wsUrl } = await launchChrome(chromePath, debugPort, userDataDir);
   const cdp = new CdpClient(wsUrl);
   const errors = [];
@@ -736,16 +747,12 @@ async function runIOSSafariE2E(chromePath) {
     await cdp.connect();
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
-    await cdp.send('Emulation.setUserAgentOverride', {
-      userAgent:
-        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
-      platform: 'iPhone',
-    });
+    await cdp.send('Emulation.setUserAgentOverride', { userAgent, platform });
     await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 390,
-      height: 844,
-      deviceScaleFactor: 2,
-      mobile: true,
+      width,
+      height,
+      deviceScaleFactor: mobile ? 2 : 1,
+      mobile,
     });
     cdp.listeners.set('Runtime.exceptionThrown', [
       ({ exceptionDetails }) => {
@@ -763,37 +770,39 @@ async function runIOSSafariE2E(chromePath) {
 
     await cdp.send('Runtime.evaluate', {
       expression: `(() => {
-        window.__iosGumCalls = 0;
-        window.__iosSpeechCalls = 0;
-        window.__iosTimeslice = null;
+        window.__gumCalls = 0;
+        window.__tracksStopped = 0;
+        window.__speechCalls = 0;
+        window.__timeslice = null;
+        window.__requestDataCalled = false;
         window.navigator.mediaDevices = window.navigator.mediaDevices || {};
         window.navigator.mediaDevices.getUserMedia = async () => {
-          window.__iosGumCalls += 1;
-          return { getTracks: () => [{ stop: () => {} }] };
+          window.__gumCalls += 1;
+          return { getTracks: () => [{ stop: () => { window.__tracksStopped += 1; } }] };
         };
         window.MediaRecorder = class {
-          constructor() { this.state = 'inactive'; this.mimeType = 'audio/mp4'; this.ondataavailable = null; this.onstop = null; }
+          constructor() { this.state = 'inactive'; this.mimeType = ${JSON.stringify(expectedMime)}; this.ondataavailable = null; this.onstop = null; }
           start(ts) {
-            window.__iosTimeslice = ts ?? null;
+            window.__timeslice = ts ?? null;
             this.state = 'recording';
             setTimeout(() => {
-              this.ondataavailable?.({ data: new Blob([new Uint8Array(512)], { type: 'audio/mp4' }) });
+              this.ondataavailable?.({ data: new Blob([new Uint8Array(512)], { type: this.mimeType }) });
             }, 60);
           }
+          requestData() { window.__requestDataCalled = true; }
           stop() {
             this.state = 'inactive';
             setTimeout(() => this.onstop?.(), 40);
           }
         };
-        window.MediaRecorder.isTypeSupported = (m) => m === 'audio/mp4';
-        try { delete window.SpeechRecognition; } catch {}
-        window.SpeechRecognition = undefined;
-        window.webkitSpeechRecognition = class {
-          constructor() { this.lang = 'fr-FR'; this.continuous = false; this.interimResults = true; }
-          start() { window.__iosSpeechCalls += 1; }
+        window.MediaRecorder.isTypeSupported = (m) => m === ${JSON.stringify(expectedMime)};
+        const MockSpeech = class {
+          start() { window.__speechCalls += 1; }
           stop() {}
           abort() {}
         };
+        window.SpeechRecognition = MockSpeech;
+        window.webkitSpeechRecognition = MockSpeech;
       })()`,
     });
 
@@ -805,31 +814,32 @@ async function runIOSSafariE2E(chromePath) {
       await new Promise((r) => setTimeout(r, 300));
     };
 
-    // Enregistrements #1, #2 et #3 consécutifs sur iPhone : MediaRecorder 250 ms sans corruption AVAudioSession
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let i = 1; i <= attempts; i++) {
       await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
       await new Promise((r) => setTimeout(r, 450));
       await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
       await new Promise((r) => setTimeout(r, 1000));
-      if (attempt < 3) await closeModal();
+      if (i < attempts) await closeModal();
     }
 
-    const iosMetrics = JSON.parse(
+    const m = JSON.parse(
       (
         await cdp.send('Runtime.evaluate', {
-          expression: `JSON.stringify({ gum: window.__iosGumCalls, speech: window.__iosSpeechCalls, ts: window.__iosTimeslice })`,
+          expression: `JSON.stringify({ gum: window.__gumCalls, stopped: window.__tracksStopped, speech: window.__speechCalls, ts: window.__timeslice, reqData: window.__requestDataCalled })`,
           returnByValue: true,
         })
       ).result.value
     );
-    assert.equal(iosMetrics.speech, 0, 'webkitSpeechRecognition ne doit pas être invoqué sur iOS (#317741)');
-    assert.equal(iosMetrics.gum, 3, `Attendu 3 captures micro directes iOS, reçu ${iosMetrics.gum}`);
-    assert.equal(iosMetrics.ts, 250, `Timeslice attendu à 250 ms sur iOS, reçu ${iosMetrics.ts}`);
-    assert.equal(ctrl.voiceRequests.length, 3, `Attendu 3 requêtes voice-draft iOS, reçu ${ctrl.voiceRequests.length}`);
-    assert(ctrl.voiceRequests.every((r) => r.hasAudio === true), 'Tous les essais iOS doivent envoyer l’audio sans erreur');
-    assert.equal(errors.length, 0, `Exceptions iOS JS : ${errors.join(' | ')}`);
-    assert.equal(consoleErrors.length, 0, `Erreurs console iOS : ${consoleErrors.join(' | ')}`);
-    console.log('✅ iOS Safari E2E OK (3 enregistrements consécutifs fiables via MediaRecorder 250 ms)');
+    assert.equal(m.speech, 0, `${label} ne doit jamais instancier SpeechRecognition`);
+    assert.equal(m.gum, attempts, `${label}: attendu ${attempts} captures getUserMedia, reçu ${m.gum}`);
+    assert.equal(m.stopped, attempts, `${label}: attendu ${attempts} libérations de piste dans onstop, reçu ${m.stopped}`);
+    assert.equal(m.ts, 250, `${label}: timeslice attendu 250 ms, reçu ${m.ts}`);
+    assert.equal(m.reqData, false, `${label}: requestData ne doit pas être appelé avant stop()`);
+    assert.equal(ctrl.voiceRequests.length, attempts, `${label}: attendu ${attempts} requêtes audio`);
+    assert(ctrl.voiceRequests.every((r) => r.hasAudio === true), `${label}: toutes les requêtes doivent être en multipart audio`);
+    assert.equal(errors.length, 0, `${label} exceptions JS : ${errors.join(' | ')}`);
+    assert.equal(consoleErrors.length, 0, `${label} erreurs console : ${consoleErrors.join(' | ')}`);
+    console.log(`✅ ${label} Parcours B OK (${attempts}x MediaRecorder 250 ms, 0 SpeechRecognition)`);
   } finally {
     cdp.close();
     proc.kill('SIGKILL');
@@ -847,7 +857,29 @@ async function main() {
     return;
   }
   await runBrowserE2E(chromePath);
-  await runIOSSafariE2E(chromePath);
+  await runParcoursBAudioE2E(chromePath, {
+    label: 'iOS Safari',
+    port: 8794,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
+    platform: 'iPhone',
+    width: 390,
+    height: 844,
+    mobile: true,
+    expectedMime: 'audio/mp4',
+    attempts: 3,
+  });
+  await runParcoursBAudioE2E(chromePath, {
+    label: 'Firefox Desktop',
+    port: 8795,
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0',
+    platform: 'MacIntel',
+    width: 1280,
+    height: 800,
+    mobile: false,
+    expectedMime: 'audio/webm;codecs=opus',
+    attempts: 2,
+  });
 }
 
 main().catch((err) => {
