@@ -79,7 +79,8 @@ class VoiceAssistantController
 
         if ($isJsonRequest) {
             $transcriptText = Request::string($body, 'transcript_text');
-            if ($transcriptText === '') {
+            $transcriptText = trim((string)preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $transcriptText));
+            if (mb_strlen($transcriptText, 'UTF-8') < 2) {
                 Response::error('Aucune parole détectée.', 400);
             }
             if (mb_strlen($transcriptText, 'UTF-8') > self::MAX_TRANSCRIPT_CHARS) {
@@ -117,15 +118,29 @@ class VoiceAssistantController
 
             $rawMime = strtolower(trim((string)($_POST['mime_type'] ?? ($file['type'] ?? 'audio/webm'))));
             $baseMime = trim(explode(';', $rawMime, 2)[0]);
-            $normalizedMime = self::MIME_ALIASES[$baseMime] ?? null;
+            $clientAlias = self::MIME_ALIASES[$baseMime] ?? null;
 
-            if ($normalizedMime === null && function_exists('finfo_open')) {
+            $detectedMime = '';
+            $finfoAlias = null;
+            if (function_exists('finfo_open')) {
                 $finfo = finfo_open(FILEINFO_MIME_TYPE);
                 if ($finfo !== false) {
-                    $detected = strtolower(trim((string)finfo_file($finfo, $tmpPath)));
+                    $detectedMime = strtolower(trim((string)finfo_file($finfo, $tmpPath)));
                     finfo_close($finfo);
-                    $normalizedMime = self::MIME_ALIASES[$detected] ?? null;
+                    $finfoAlias = self::MIME_ALIASES[$detectedMime] ?? null;
                 }
+            }
+
+            if ($finfoAlias !== null) {
+                $normalizedMime = $finfoAlias;
+            } elseif (
+                $detectedMime !== '' &&
+                $detectedMime !== 'application/octet-stream' &&
+                $detectedMime !== 'application/x-empty'
+            ) {
+                Response::error('Contenu audio non supporté (' . $detectedMime . ').', 415);
+            } else {
+                $normalizedMime = $clientAlias;
             }
 
             if ($normalizedMime === null) {

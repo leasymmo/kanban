@@ -1,11 +1,13 @@
 import React from 'react';
 import { Loader2, Mic, Send, Sparkles, X } from 'lucide-react';
-import { VoiceAssistantState } from '../hooks/useVoiceAssistant';
+import { VoiceAssistantState, VoiceCaptureMode } from '../hooks/useVoiceAssistant';
 
 interface VoiceAssistantDockProps {
   voiceState: VoiceAssistantState;
   elapsedSeconds: number;
   liveTranscript?: string;
+  captureMode?: VoiceCaptureMode | null;
+  isAudioFallback?: boolean;
   aiAvailable: boolean;
   contextTab: 'tasks' | 'questions' | 'meeting';
   onStartFromButton: () => void;
@@ -27,6 +29,8 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
   voiceState,
   elapsedSeconds,
   liveTranscript = '',
+  captureMode = null,
+  isAudioFallback = false,
   aiAvailable,
   contextTab,
   onStartFromButton,
@@ -53,6 +57,8 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           <span className="text-[10.5px] text-[var(--cdh-text-secondary)] truncate max-w-[190px] sm:max-w-[280px]">
             {liveTranscript
               ? `« ${liveTranscript} »`
+              : captureMode === 'audio'
+              ? 'Transcription & analyse audio…'
               : contextTab === 'meeting'
               ? 'Préparation tâche en attente'
               : 'Détection & pré-remplissage'}
@@ -63,7 +69,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           onClick={onCancel}
           aria-label="Annuler l'analyse vocale"
           title="Annuler"
-          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer"
+          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer touch-manipulation"
         >
           <X className="w-4 h-4" strokeWidth={2} />
         </button>
@@ -72,6 +78,12 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
   }
 
   if (voiceState === 'recording') {
+    const statusText = liveTranscript
+      ? `« ${liveTranscript} »`
+      : captureMode === 'audio'
+      ? 'Enregistrement audio…'
+      : 'Écoute en cours…';
+
     return (
       <div
         role="status"
@@ -88,7 +100,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
             {formatTimer(elapsedSeconds)}
           </span>
           <span className="text-[10.5px] text-[var(--cdh-text-secondary)] truncate">
-            {liveTranscript ? `« ${liveTranscript} »` : 'Écoute en cours…'}
+            {statusText}
           </span>
         </div>
 
@@ -97,7 +109,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           onClick={onCancel}
           aria-label="Annuler l'enregistrement"
           title="Annuler (Échap)"
-          className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer"
+          className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer touch-manipulation"
         >
           <X className="w-4 h-4" strokeWidth={2} />
         </button>
@@ -107,7 +119,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           onClick={onStopAndSend}
           aria-label="Arrêter et analyser la dictée"
           title="Terminer et analyser"
-          className="h-8 px-3 rounded-full bg-[var(--cdh-accent)] hover:bg-[var(--cdh-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer"
+          className="h-8 px-3 rounded-full bg-[var(--cdh-accent)] hover:bg-[var(--cdh-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer touch-manipulation"
         >
           <Send className="w-3.5 h-3.5" strokeWidth={2.25} />
           <span>Analyser</span>
@@ -128,11 +140,11 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
         aria-keyshortcuts="m"
         title={
           aiAvailable
-            ? `${contextHint} — Maintenez la touche M ou cliquez ici`
+            ? `${contextHint}${isAudioFallback ? ' (mode audio actif)' : ''} — Maintenez la touche M ou cliquez ici`
             : 'Assistant vocal indisponible : clé API Gemini manquante sur le serveur'
         }
         onClick={onStartFromButton}
-        className={`group relative cdh-glass-overlay rounded-full p-1.5 flex items-center gap-2 transition-all motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] shadow-lg ${
+        className={`group relative cdh-glass-overlay rounded-full p-1.5 flex items-center gap-2 transition-all motion-reduce:transition-none cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] shadow-lg ${
           aiAvailable ? 'hover:scale-[1.03] active:scale-95' : 'opacity-70'
         }`}
       >

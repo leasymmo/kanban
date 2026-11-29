@@ -3,11 +3,15 @@ import { api, isAbortError } from '../api/client';
 import { VoiceDraftResponse } from '../types';
 
 export type VoiceAssistantState = 'idle' | 'recording' | 'analyzing';
+export type VoiceCaptureMode = 'speech' | 'audio';
 
 const MAX_RECORDING_SECONDS = 120;
-const MIN_RECORDING_MS = 300;
+const MIN_KEY_RECORDING_MS = 300;
+const MIN_BUTTON_RECORDING_MS = 120;
 const AUDIO_BITRATE_BPS = 24_000;
-const SPEECH_REOPEN_COOLDOWN_MS = 180;
+const SPEECH_REOPEN_COOLDOWN_MS = 220;
+const SPEECH_STARTUP_WATCHDOG_MS = 1_600;
+const RECORDER_STOP_FAILSAFE_MS = 1_500;
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -33,6 +37,9 @@ interface SpeechRecognitionInstance {
   interimResults: boolean;
   maxAlternatives: number;
   onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
+  onsoundstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
   onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
@@ -52,16 +59,36 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
+function isIOSWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
+  );
+}
+
+function isStandaloneIOSPWA(): boolean {
+  if (!isIOSWebKit() || typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return (
+    nav.standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)')?.matches === true
+  );
+}
+
 function getSupportedAudioMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/mp4',
-    'audio/aac',
-    'audio/ogg;codecs=opus',
-    'audio/ogg',
-  ];
+  const candidates = isIOSWebKit()
+    ? ['audio/webm;codecs=opus', 'audio/mp4', 'audio/aac', 'audio/webm']
+    : [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/aac',
+        'audio/ogg;codecs=opus',
+        'audio/ogg',
+      ];
   for (const mime of candidates) {
     if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(mime)) {
       return mime;
@@ -83,7 +110,7 @@ function createAudioRecorder(stream: MediaStream, mimeType: string): MediaRecord
     try {
       return new MediaRecorder(stream, opts);
     } catch {
-      // Essayer l'option suivante si le navigateur ne supporte pas audioBitsPerSecond
+      // Essayer l'option suivante si audioBitsPerSecond ou mimeType est refusé
     }
   }
   return new MediaRecorder(stream);
@@ -103,8 +130,8 @@ interface UseVoiceAssistantOptions {
 /**
  * Assistant vocal hybride haute vitesse :
  * 1) Utilise Web Speech API en temps réel en priorité (retour visuel instantané + envoi texte ~1 s).
- * 2) Termine proprement chaque session SpeechRecognition et bascule sur MediaRecorder 24 kbps
- *    si Web Speech est absent, bloqué ou échoue lors d'une dictée suivante.
+ * 2) Protège contre les blocages Safari iOS (continuous=false sur iOS, aucun setTimeout bloquant
+ *    avant getUserMedia/start, conteneur MP4 intact sans timeslice) et bascule sur MediaRecorder 24 kbps.
  * Raccourci Push-to-Talk : keydown 'M' démarre, keyup 'M' arrête et envoie.
  */
 export function useVoiceAssistant({
@@ -121,20 +148,27 @@ export function useVoiceAssistant({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [recordingSource, setRecordingSource] = useState<'key' | 'button' | null>(null);
   const [liveTranscript, setLiveTranscript] = useState('');
+  const [captureMode, setCaptureMode] = useState<VoiceCaptureMode | null>(null);
+  const [speechBlocked, setSpeechBlocked] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const recorderStopFallbackRef = useRef<number | null>(null);
 
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const speechTranscriptRef = useRef('');
   const speechBlockedRef = useRef(false);
   const speechStoppingRef = useRef(false);
+  const speechStartedRef = useRef(false);
+  const speechAudioSignalRef = useRef(false);
+  const speechLastErrorRef = useRef('');
   const speechFlushTimerRef = useRef<number | null>(null);
+  const speechStartWatchdogRef = useRef<number | null>(null);
   const speechCooldownUntilRef = useRef<number>(0);
   const speechShouldFallbackToAudioRef = useRef(false);
-  const speechSourceRef = useRef<'key' | 'button'>('key');
 
+  const activeSourceRef = useRef<'key' | 'button'>('key');
   const startedAtRef = useRef<number>(0);
   const timerIntervalRef = useRef<number | null>(null);
   const analyzeAbortRef = useRef<AbortController | null>(null);
@@ -163,6 +197,11 @@ export function useVoiceAssistant({
     setVoiceState(next);
   }, []);
 
+  const latchSpeechBlocked = useCallback((blocked: boolean) => {
+    speechBlockedRef.current = blocked;
+    setSpeechBlocked(blocked);
+  }, []);
+
   const stopTimer = useCallback(() => {
     if (timerIntervalRef.current !== null) {
       window.clearInterval(timerIntervalRef.current);
@@ -170,31 +209,53 @@ export function useVoiceAssistant({
     }
   }, []);
 
-  const clearSpeechFlushTimer = useCallback(() => {
+  const clearSpeechTimers = useCallback(() => {
     if (speechFlushTimerRef.current !== null) {
       window.clearTimeout(speechFlushTimerRef.current);
       speechFlushTimerRef.current = null;
     }
+    if (speechStartWatchdogRef.current !== null) {
+      window.clearTimeout(speechStartWatchdogRef.current);
+      speechStartWatchdogRef.current = null;
+    }
+  }, []);
+
+  const clearRecorderStopFallback = useCallback(() => {
+    if (recorderStopFallbackRef.current !== null) {
+      window.clearTimeout(recorderStopFallbackRef.current);
+      recorderStopFallbackRef.current = null;
+    }
   }, []);
 
   const releaseStream = useCallback(() => {
+    clearRecorderStopFallback();
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
     }
+  }, [clearRecorderStopFallback]);
+
+  const detachSpeechHandlers = useCallback((rec: SpeechRecognitionInstance) => {
+    rec.onstart = null;
+    rec.onaudiostart = null;
+    rec.onsoundstart = null;
+    rec.onspeechstart = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
   }, []);
 
   const teardownSpeech = useCallback(() => {
-    clearSpeechFlushTimer();
+    clearSpeechTimers();
     const rec = speechRecRef.current;
     speechRecRef.current = null;
     speechStoppingRef.current = false;
     speechShouldFallbackToAudioRef.current = false;
+    speechStartedRef.current = false;
+    speechAudioSignalRef.current = false;
+    speechLastErrorRef.current = '';
     if (rec) {
-      rec.onstart = null;
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
+      detachSpeechHandlers(rec);
       try {
         rec.abort();
       } catch {
@@ -202,7 +263,7 @@ export function useVoiceAssistant({
       }
       speechCooldownUntilRef.current = Date.now() + SPEECH_REOPEN_COOLDOWN_MS;
     }
-  }, [clearSpeechFlushTimer]);
+  }, [clearSpeechTimers, detachSpeechHandlers]);
 
   const resetToIdle = useCallback(() => {
     stopTimer();
@@ -219,6 +280,7 @@ export function useVoiceAssistant({
     setElapsedSeconds(0);
     setRecordingSource(null);
     setLiveTranscript('');
+    setCaptureMode(null);
     updateVoiceState('idle');
   }, [releaseStream, stopTimer, teardownSpeech, updateVoiceState]);
 
@@ -226,8 +288,10 @@ export function useVoiceAssistant({
     async (
       payload:
         | { transcriptText: string }
-        | { audioBlob: Blob; mimeType: string }
+        | { audioBlob: Blob; mimeType: string },
+      modeUsed: VoiceCaptureMode
     ) => {
+      setCaptureMode(modeUsed);
       updateVoiceState('analyzing');
       setRecordingSource(null);
       const controller = new AbortController();
@@ -257,6 +321,7 @@ export function useVoiceAssistant({
         }
         if (!controller.signal.aborted) {
           setLiveTranscript('');
+          setCaptureMode(null);
           updateVoiceState('idle');
         }
       }
@@ -267,13 +332,14 @@ export function useVoiceAssistant({
   const submitAudioBlob = useCallback(
     async (audioBlob: Blob, mimeType: string) => {
       if (audioBlob.size < 256) {
-        onInfoRef.current?.('Enregistrement trop court. Maintenez M ou parlez un peu plus longtemps.');
+        onInfoRef.current?.('Enregistrement trop court — parlez un peu plus longtemps.');
         setLiveTranscript('');
+        setCaptureMode(null);
         updateVoiceState('idle');
         setRecordingSource(null);
         return;
       }
-      await sendDraftRequest({ audioBlob, mimeType });
+      await sendDraftRequest({ audioBlob, mimeType }, 'audio');
     },
     [sendDraftRequest, updateVoiceState]
   );
@@ -292,14 +358,54 @@ export function useVoiceAssistant({
     [stopTimer]
   );
 
+  const stopRecorderSafely = useCallback(
+    (recorder: MediaRecorder, shouldDiscard: boolean) => {
+      discardOnStopRef.current = shouldDiscard;
+      stopTimer();
+      activeKeyHeldRef.current = false;
+      if (!shouldDiscard) {
+        setElapsedSeconds(0);
+        setRecordingSource(null);
+      }
+
+      if (recorder.state === 'inactive') {
+        releaseStream();
+        if (shouldDiscard) {
+          resetToIdle();
+        }
+        return;
+      }
+
+      clearRecorderStopFallback();
+      recorderStopFallbackRef.current = window.setTimeout(() => {
+        recorderStopFallbackRef.current = null;
+        if (mediaRecorderRef.current === recorder) {
+          mediaRecorderRef.current = null;
+          chunksRef.current = [];
+          releaseStream();
+          resetToIdle();
+        }
+      }, RECORDER_STOP_FAILSAFE_MS);
+
+      try {
+        recorder.stop();
+      } catch {
+        releaseStream();
+        resetToIdle();
+      }
+    },
+    [clearRecorderStopFallback, releaseStream, resetToIdle, stopTimer]
+  );
+
   const startMediaRecorder = useCallback(
-    async (source: 'key' | 'button') => {
+    async (source: 'key' | 'button', fromSpeechFallback = false) => {
       if (
         typeof navigator === 'undefined' ||
         !navigator.mediaDevices ||
         typeof navigator.mediaDevices.getUserMedia !== 'function' ||
         typeof MediaRecorder === 'undefined'
       ) {
+        resetToIdle();
         onErrorRef.current(
           "L'enregistrement micro n'est pas disponible sur ce navigateur (HTTPS requis)."
         );
@@ -309,10 +415,12 @@ export function useVoiceAssistant({
       isStartingRef.current = true;
       cancelPendingRef.current = false;
       stopAfterStartRef.current = false;
+      activeSourceRef.current = source;
       activeKeyHeldRef.current = source === 'key';
       discardOnStopRef.current = false;
 
       try {
+        // Appelé de façon synchrone avant tout await pour préserver le geste utilisateur Safari
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: true,
@@ -332,7 +440,11 @@ export function useVoiceAssistant({
         if (stopAfterStartRef.current) {
           stream.getTracks().forEach((t) => t.stop());
           resetToIdle();
-          onInfoRef.current?.('Maintenez la touche M pendant que vous parlez, puis relâchez pour envoyer.');
+          onInfoRef.current?.(
+            source === 'key'
+              ? 'Maintenez la touche M pendant que vous parlez, puis relâchez pour envoyer.'
+              : 'Appuyez sur le micro, parlez puis appuyez sur Analyser.'
+          );
           return;
         }
 
@@ -345,6 +457,7 @@ export function useVoiceAssistant({
         startedAtRef.current = Date.now();
         setElapsedSeconds(0);
         setLiveTranscript('');
+        setCaptureMode('audio');
         setRecordingSource(source);
         updateVoiceState('recording');
 
@@ -360,8 +473,10 @@ export function useVoiceAssistant({
         };
 
         recorder.onstop = () => {
+          clearRecorderStopFallback();
           const shouldDiscard = discardOnStopRef.current;
-          const actualMime = recorder.mimeType || preferredMime || 'audio/webm';
+          const fallbackDefaultMime = isIOSWebKit() ? 'audio/mp4' : 'audio/webm';
+          const actualMime = recorder.mimeType || preferredMime || fallbackDefaultMime;
           const collected = chunksRef.current;
           chunksRef.current = [];
           mediaRecorderRef.current = null;
@@ -377,50 +492,73 @@ export function useVoiceAssistant({
           void submitAudioBlob(audioBlob, actualMime);
         };
 
-        recorder.start(200);
+        // Sans timeslice pour préserver l'intégrité des conteneurs audio/mp4 sur Safari iOS
+        recorder.start();
         startTimerLoop(() => {
           if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-            discardOnStopRef.current = false;
-            mediaRecorderRef.current.stop();
-            releaseStream();
+            stopRecorderSafely(mediaRecorderRef.current, false);
           }
         });
       } catch (err: any) {
         resetToIdle();
         if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-          onErrorRef.current('Accès au microphone refusé. Autorisez le micro dans votre navigateur.');
+          if (fromSpeechFallback) {
+            latchSpeechBlocked(true);
+            onInfoRef.current?.(
+              'Mode audio activé — appuyez de nouveau sur le micro pour enregistrer.'
+            );
+          } else {
+            onErrorRef.current(
+              'Accès au microphone refusé. Autorisez le micro dans votre navigateur.'
+            );
+          }
         } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
           onErrorRef.current('Aucun microphone détecté sur cet appareil.');
+        } else if (err?.name === 'NotReadableError' || err?.name === 'AbortError') {
+          onErrorRef.current('Microphone momentanément occupé ou indisponible. Réessayez.');
         } else {
           onErrorRef.current("Impossible d'accéder au microphone.");
         }
       }
     },
-    [releaseStream, resetToIdle, startTimerLoop, stopTimer, submitAudioBlob, updateVoiceState]
+    [
+      clearRecorderStopFallback,
+      latchSpeechBlocked,
+      releaseStream,
+      resetToIdle,
+      startTimerLoop,
+      stopRecorderSafely,
+      stopTimer,
+      submitAudioBlob,
+      updateVoiceState,
+    ]
   );
 
   const finalizeSpeechStop = useCallback(
     (forcedByTimeout = false) => {
-      clearSpeechFlushTimer();
+      clearSpeechTimers();
       const shouldDiscard = discardOnStopRef.current;
       const text = speechTranscriptRef.current.trim();
+      const elapsedMs = Date.now() - startedAtRef.current;
+      const hadAudioSignal = speechAudioSignalRef.current;
+      const lastError = speechLastErrorRef.current;
+      const source = activeSourceRef.current;
       const rec = speechRecRef.current;
       speechRecRef.current = null;
       speechStoppingRef.current = false;
       speechShouldFallbackToAudioRef.current = false;
+      speechStartedRef.current = false;
+      speechAudioSignalRef.current = false;
+      speechLastErrorRef.current = '';
 
       if (rec) {
-        rec.onstart = null;
-        rec.onresult = null;
-        rec.onerror = null;
-        rec.onend = null;
-        // Important : si onend n'a pas encore eu lieu, forcer abort() pour libérer le moteur vocal avant la prochaine dictée
-        if (forcedByTimeout) {
-          try {
+        detachSpeechHandlers(rec);
+        try {
+          if (forcedByTimeout || isIOSWebKit()) {
             rec.abort();
-          } catch {
-            // Ignorer
           }
+        } catch {
+          // Ignorer
         }
         speechCooldownUntilRef.current = Date.now() + SPEECH_REOPEN_COOLDOWN_MS;
       }
@@ -437,15 +575,37 @@ export function useVoiceAssistant({
 
       if (text.length < 2) {
         resetToIdle();
-        onInfoRef.current?.('Aucune parole détectée — maintenez M pendant que vous parlez.');
+        const shouldSwitchToAudio =
+          elapsedMs >= 700 && (isIOSWebKit() || !hadAudioSignal || lastError !== '');
+
+        if (shouldSwitchToAudio) {
+          latchSpeechBlocked(true);
+          onInfoRef.current?.(
+            'Dictée en direct inactive — mode audio activé, appuyez sur le micro pour enregistrer.'
+          );
+          return;
+        }
+
+        onInfoRef.current?.(
+          source === 'button'
+            ? 'Aucune parole détectée — parlez juste après avoir appuyé sur le micro.'
+            : 'Aucune parole détectée — maintenez M pendant que vous parlez.'
+        );
         return;
       }
 
       speechTranscriptRef.current = '';
       setLiveTranscript(text);
-      void sendDraftRequest({ transcriptText: text });
+      void sendDraftRequest({ transcriptText: text }, 'speech');
     },
-    [clearSpeechFlushTimer, resetToIdle, sendDraftRequest, stopTimer]
+    [
+      clearSpeechTimers,
+      detachSpeechHandlers,
+      latchSpeechBlocked,
+      resetToIdle,
+      sendDraftRequest,
+      stopTimer,
+    ]
   );
 
   const stopRecordingAndSend = useCallback(() => {
@@ -454,15 +614,22 @@ export function useVoiceAssistant({
       return;
     }
 
+    const minMs =
+      activeSourceRef.current === 'button' ? MIN_BUTTON_RECORDING_MS : MIN_KEY_RECORDING_MS;
+
     // Mode transcription temps réel (Web Speech API)
     if (speechRecRef.current) {
       if (speechStoppingRef.current) return;
       const durationMs = Date.now() - startedAtRef.current;
-      if (durationMs < MIN_RECORDING_MS) {
+      if (durationMs < minMs && speechTranscriptRef.current.trim() === '') {
         discardOnStopRef.current = true;
         teardownSpeech();
         resetToIdle();
-        onInfoRef.current?.('Enregistrement trop court — maintenez M pendant que vous parlez, ou cliquez sur le micro.');
+        onInfoRef.current?.(
+          activeSourceRef.current === 'key'
+            ? 'Enregistrement trop court — maintenez M pendant que vous parlez, ou cliquez sur le micro.'
+            : 'Enregistrement trop court — parlez puis appuyez sur Analyser.'
+        );
         return;
       }
 
@@ -470,6 +637,7 @@ export function useVoiceAssistant({
       discardOnStopRef.current = false;
       activeKeyHeldRef.current = false;
       stopTimer();
+      clearSpeechTimers();
 
       try {
         speechRecRef.current.stop();
@@ -478,9 +646,7 @@ export function useVoiceAssistant({
         return;
       }
 
-      // Laisser jusqu'à 900 ms si aucun mot n'est encore remonté, sinon 450 ms pour finir le dernier mot
       const flushWaitMs = speechTranscriptRef.current.trim() === '' ? 900 : 450;
-      clearSpeechFlushTimer();
       speechFlushTimerRef.current = window.setTimeout(() => {
         finalizeSpeechStop(true);
       }, flushWaitMs);
@@ -495,23 +661,25 @@ export function useVoiceAssistant({
     }
 
     const durationMs = Date.now() - startedAtRef.current;
-    if (durationMs < MIN_RECORDING_MS) {
-      discardOnStopRef.current = true;
-      stopTimer();
-      recorder.stop();
-      releaseStream();
-      onInfoRef.current?.('Enregistrement trop court — maintenez M pendant que vous parlez, ou cliquez sur le micro.');
+    if (durationMs < minMs) {
+      stopRecorderSafely(recorder, true);
+      onInfoRef.current?.(
+        activeSourceRef.current === 'key'
+          ? 'Enregistrement trop court — maintenez M pendant que vous parlez, ou cliquez sur le micro.'
+          : 'Enregistrement trop court — parlez puis appuyez sur Analyser.'
+      );
       return;
     }
 
-    discardOnStopRef.current = false;
-    stopTimer();
-    setElapsedSeconds(0);
-    setRecordingSource(null);
-    activeKeyHeldRef.current = false;
-    recorder.stop();
-    releaseStream();
-  }, [clearSpeechFlushTimer, finalizeSpeechStop, releaseStream, resetToIdle, stopTimer, teardownSpeech]);
+    stopRecorderSafely(recorder, false);
+  }, [
+    clearSpeechTimers,
+    finalizeSpeechStop,
+    resetToIdle,
+    stopRecorderSafely,
+    stopTimer,
+    teardownSpeech,
+  ]);
 
   const cancelAll = useCallback(() => {
     if (voiceStateRef.current === 'analyzing' && analyzeAbortRef.current) {
@@ -536,15 +704,12 @@ export function useVoiceAssistant({
 
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state !== 'inactive') {
-      discardOnStopRef.current = true;
-      stopTimer();
-      recorder.stop();
-      releaseStream();
+      stopRecorderSafely(recorder, true);
       return;
     }
 
     resetToIdle();
-  }, [releaseStream, resetToIdle, stopTimer, teardownSpeech]);
+  }, [resetToIdle, stopRecorderSafely, teardownSpeech]);
 
   const startRecording = useCallback(
     async (source: 'key' | 'button') => {
@@ -552,36 +717,23 @@ export function useVoiceAssistant({
         return;
       }
       if (!aiAvailable) {
-        onErrorRef.current("L'assistant vocal IA nécessite une clé API Gemini configurée sur le serveur.");
+        onErrorRef.current(
+          "L'assistant vocal IA nécessite une clé API Gemini configurée sur le serveur."
+        );
         return;
       }
 
-      const SpeechCtor = !speechBlockedRef.current ? getSpeechRecognitionCtor() : null;
-      if (SpeechCtor) {
-        // Attendre la fin du court délai de libération du moteur vocal après la dictée précédente
-        const remainingCooldown = speechCooldownUntilRef.current - Date.now();
-        if (remainingCooldown > 0) {
-          isStartingRef.current = true;
-          cancelPendingRef.current = false;
-          stopAfterStartRef.current = false;
-          activeKeyHeldRef.current = source === 'key';
-          await new Promise((resolve) => window.setTimeout(resolve, remainingCooldown));
-          isStartingRef.current = false;
-          if (cancelPendingRef.current) {
-            resetToIdle();
-            return;
-          }
-          if (stopAfterStartRef.current) {
-            resetToIdle();
-            onInfoRef.current?.('Maintenez la touche M pendant que vous parlez, puis relâchez pour envoyer.');
-            return;
-          }
-        }
+      const SpeechCtor =
+        !speechBlockedRef.current && !isStandaloneIOSPWA() ? getSpeechRecognitionCtor() : null;
+      const inSpeechCooldown = Date.now() < speechCooldownUntilRef.current;
 
+      if (SpeechCtor && !inSpeechCooldown) {
+        const iosDevice = isIOSWebKit();
         try {
           const rec = new SpeechCtor();
           rec.lang = 'fr-FR';
-          rec.continuous = true;
+          // Sur iOS Safari 17/18+, continuous=true provoque fréquemment le blocage de la 2e dictée
+          rec.continuous = !iosDevice;
           rec.interimResults = true;
           rec.maxAlternatives = 1;
 
@@ -589,22 +741,56 @@ export function useVoiceAssistant({
           speechTranscriptRef.current = '';
           speechStoppingRef.current = false;
           speechShouldFallbackToAudioRef.current = false;
-          speechSourceRef.current = source;
+          speechStartedRef.current = false;
+          speechAudioSignalRef.current = false;
+          speechLastErrorRef.current = '';
+          activeSourceRef.current = source;
           discardOnStopRef.current = false;
           activeKeyHeldRef.current = source === 'key';
           startedAtRef.current = Date.now();
           setElapsedSeconds(0);
           setLiveTranscript('');
+          setCaptureMode('speech');
           setRecordingSource(source);
           updateVoiceState('recording');
 
+          const clearWatchdog = () => {
+            if (speechStartWatchdogRef.current !== null) {
+              window.clearTimeout(speechStartWatchdogRef.current);
+              speechStartWatchdogRef.current = null;
+            }
+          };
+
+          const switchToAudioFallback = (latchBlocked: boolean) => {
+            if (latchBlocked) {
+              latchSpeechBlocked(true);
+            }
+            speechShouldFallbackToAudioRef.current = true;
+            teardownSpeech();
+            stopTimer();
+            void startMediaRecorder(activeSourceRef.current, true);
+          };
+
+          const markAudioActive = () => {
+            if (speechRecRef.current !== rec) return;
+            speechStartedRef.current = true;
+            speechAudioSignalRef.current = true;
+            clearWatchdog();
+          };
+
           rec.onstart = () => {
             if (speechRecRef.current !== rec) return;
-            startedAtRef.current = Date.now();
+            speechStartedRef.current = true;
+            clearWatchdog();
           };
+
+          rec.onaudiostart = markAudioActive;
+          rec.onsoundstart = markAudioActive;
+          rec.onspeechstart = markAudioActive;
 
           rec.onresult = (event: SpeechRecognitionEventLike) => {
             if (speechRecRef.current !== rec) return;
+            markAudioActive();
             const parts: string[] = [];
             for (let i = 0; i < event.results.length; i++) {
               const item = event.results[i];
@@ -621,13 +807,17 @@ export function useVoiceAssistant({
           rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
             if (speechRecRef.current !== rec) return;
             const errType = event?.error || '';
+            speechLastErrorRef.current = errType;
+
             if (errType === 'aborted' && discardOnStopRef.current) {
               return;
             }
             if (errType === 'not-allowed' || errType === 'permission-denied') {
               teardownSpeech();
               resetToIdle();
-              onErrorRef.current('Accès au microphone refusé. Autorisez le micro dans votre navigateur.');
+              onErrorRef.current(
+                'Accès au microphone refusé. Autorisez le micro dans votre navigateur.'
+              );
               return;
             }
             if (
@@ -638,22 +828,20 @@ export function useVoiceAssistant({
               errType === 'aborted' ||
               errType === 'no-speech'
             ) {
-              const stillListening =
-                voiceStateRef.current === 'recording' && !speechStoppingRef.current;
               const hasNoText = speechTranscriptRef.current.trim() === '';
-              if (stillListening && hasNoText) {
-                // Basculer en mode MediaRecorder 24 kbps si Web Speech échoue (sans bloquer définitivement sauf erreur service/réseau)
-                if (
+              if (
+                hasNoText &&
+                voiceStateRef.current === 'recording' &&
+                !speechStoppingRef.current
+              ) {
+                const shouldLatch =
                   errType === 'network' ||
                   errType === 'service-not-allowed' ||
-                  errType === 'language-not-supported'
-                ) {
-                  speechBlockedRef.current = true;
-                }
-                speechShouldFallbackToAudioRef.current = true;
-                teardownSpeech();
-                stopTimer();
-                void startMediaRecorder(speechSourceRef.current);
+                  errType === 'language-not-supported' ||
+                  errType === 'audio-capture' ||
+                  iosDevice ||
+                  !speechAudioSignalRef.current;
+                switchToAudioFallback(shouldLatch);
               }
             }
           };
@@ -670,35 +858,46 @@ export function useVoiceAssistant({
               return;
             }
 
-            // Si le navigateur ferme SpeechRecognition prématurément pendant qu'on écoute encore :
             if (voiceStateRef.current === 'recording') {
               if (speechTranscriptRef.current.trim() !== '') {
                 speechStoppingRef.current = true;
                 finalizeSpeechStop(false);
               } else {
-                // Basculer sur MediaRecorder plutôt que d'abandonner silencieusement la dictée
-                teardownSpeech();
-                stopTimer();
-                void startMediaRecorder(speechSourceRef.current);
+                switchToAudioFallback(true);
               }
             }
           };
 
+          // Lancement strictement synchrone dans le geste utilisateur (aucun await préalable)
           rec.start();
           startTimerLoop(() => stopRecordingAndSend());
+
+          speechStartWatchdogRef.current = window.setTimeout(() => {
+            speechStartWatchdogRef.current = null;
+            if (
+              speechRecRef.current === rec &&
+              voiceStateRef.current === 'recording' &&
+              !speechStoppingRef.current &&
+              !speechStartedRef.current &&
+              speechTranscriptRef.current.trim() === ''
+            ) {
+              switchToAudioFallback(true);
+            }
+          }, SPEECH_STARTUP_WATCHDOG_MS);
           return;
         } catch {
-          speechBlockedRef.current = true;
+          latchSpeechBlocked(true);
           teardownSpeech();
         }
       }
 
-      await startMediaRecorder(source);
+      await startMediaRecorder(source, false);
     },
     [
       aiAvailable,
       enabled,
       finalizeSpeechStop,
+      latchSpeechBlocked,
       resetToIdle,
       startMediaRecorder,
       startTimerLoop,
@@ -775,18 +974,30 @@ export function useVoiceAssistant({
   useEffect(() => {
     return () => {
       analyzeAbortRef.current?.abort();
-      clearSpeechFlushTimer();
+      clearSpeechTimers();
+      clearRecorderStopFallback();
       teardownSpeech();
       stopTimer();
+      const recorder = mediaRecorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        discardOnStopRef.current = true;
+        try {
+          recorder.stop();
+        } catch {
+          // Ignorer
+        }
+      }
       releaseStream();
     };
-  }, [clearSpeechFlushTimer, releaseStream, stopTimer, teardownSpeech]);
+  }, [clearRecorderStopFallback, clearSpeechTimers, releaseStream, stopTimer, teardownSpeech]);
 
   return {
     voiceState,
     elapsedSeconds,
     recordingSource,
     liveTranscript,
+    captureMode,
+    speechBlocked,
     startRecording,
     stopRecordingAndSend,
     cancelAll,

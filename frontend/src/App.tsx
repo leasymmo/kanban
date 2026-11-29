@@ -1301,6 +1301,8 @@ export const App: React.FC = () => {
           voiceState={voiceAssistant.voiceState}
           elapsedSeconds={voiceAssistant.elapsedSeconds}
           liveTranscript={voiceAssistant.liveTranscript}
+          captureMode={voiceAssistant.captureMode}
+          isAudioFallback={voiceAssistant.speechBlocked}
           aiAvailable={aiSimilarityAvailable}
           contextTab={activeTab}
           onStartFromButton={() => {
