@@ -14,7 +14,7 @@ use PDO;
  */
 final class QuestionSimilarityService
 {
-    private const AI_MIN_COSINE = 0.70;
+    private const AI_MIN_COSINE = 0.80;
     private const LEXICAL_MIN_SCORE = 35;
     private const BACKFILL_BATCH_SIZE = 40;
     private const BACKFILL_MAX_PER_REQUEST = 160;
