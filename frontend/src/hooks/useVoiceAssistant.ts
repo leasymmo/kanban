@@ -49,12 +49,44 @@ interface SpeechRecognitionInstance {
   abort: () => void;
 }
 
+type FirefoxSpeechStatus =
+  | 'available'
+  | 'downloadable'
+  | 'downloading'
+  | 'unavailable'
+  | 'unknown';
+
 type SpeechRecognitionConstructor = (new () => SpeechRecognitionInstance) & {
   available?: (options: {
     langs: string[];
     processLocally?: boolean;
   }) => Promise<string | boolean>;
+  install?: (options: {
+    langs: string[];
+    quality?: string;
+    processLocally?: boolean;
+  }) => Promise<boolean>;
 };
+
+async function querySpeechAvailability(
+  SpeechCtor: SpeechRecognitionConstructor,
+  lang: string,
+  processLocally?: boolean
+): Promise<FirefoxSpeechStatus> {
+  if (typeof SpeechCtor.available !== 'function') return 'unknown';
+  try {
+    const res = await SpeechCtor.available(
+      processLocally === undefined ? { langs: [lang] } : { langs: [lang], processLocally }
+    );
+    if (res === true || res === 'available') return 'available';
+    if (res === 'downloadable') return 'downloadable';
+    if (res === 'downloading') return 'downloading';
+    if (res === false || res === 'unavailable') return 'unavailable';
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
 
 function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -201,7 +233,9 @@ export function useVoiceAssistant({
   const speechUnsupportedRef = useRef(false);
   const preferAudioNextTapRef = useRef(false);
   const iosSpeechConsumedRef = useRef(false);
-  const firefoxModelReadyRef = useRef<boolean | null>(null);
+  const firefoxModelStatusRef = useRef<FirefoxSpeechStatus>('unknown');
+  const firefoxLangRef = useRef<string>('fr-FR');
+  const firefoxInstallAttemptedRef = useRef(false);
   const speechStoppingRef = useRef(false);
   const speechStartedRef = useRef(false);
   const speechFlushTimerRef = useRef<number | null>(null);
@@ -241,8 +275,7 @@ export function useVoiceAssistant({
     setSpeechBlocked(
       speechUnsupportedRef.current ||
         preferAudioNextTapRef.current ||
-        (isIOSWebKit() && iosSpeechConsumedRef.current) ||
-        (isFirefoxDesktop() && firefoxModelReadyRef.current === false)
+        (isIOSWebKit() && iosSpeechConsumedRef.current)
     );
   }, []);
 
@@ -250,22 +283,53 @@ export function useVoiceAssistant({
     if (!isFirefoxDesktop()) return;
     const SpeechCtor = getSpeechRecognitionCtor();
     if (!SpeechCtor || typeof SpeechCtor.available !== 'function') {
-      firefoxModelReadyRef.current = null;
+      firefoxModelStatusRef.current = 'unknown';
+      firefoxLangRef.current = 'fr-FR';
       return;
     }
-    const prevReady = firefoxModelReadyRef.current;
-    try {
-      const status = await SpeechCtor.available({
-        langs: ['fr-FR'],
-        processLocally: true,
-      });
-      const isReady = status === 'available' || status === true;
-      firefoxModelReadyRef.current = isReady;
-      if (isReady && prevReady === false) {
-        speechUnsupportedRef.current = false;
-      }
-    } catch {
-      firefoxModelReadyRef.current = false;
+
+    const frFR = await querySpeechAvailability(SpeechCtor, 'fr-FR', true);
+    if (frFR === 'available') {
+      firefoxModelStatusRef.current = 'available';
+      firefoxLangRef.current = 'fr-FR';
+      speechUnsupportedRef.current = false;
+      syncSpeechFallbackIndicator();
+      return;
+    }
+
+    const frGeneric = await querySpeechAvailability(SpeechCtor, 'fr', true);
+    if (frGeneric === 'available') {
+      firefoxModelStatusRef.current = 'available';
+      firefoxLangRef.current = 'fr';
+      speechUnsupportedRef.current = false;
+      syncSpeechFallbackIndicator();
+      return;
+    }
+
+    const fallbackWithoutFlag = await querySpeechAvailability(SpeechCtor, 'fr-FR', undefined);
+    if (fallbackWithoutFlag === 'available') {
+      firefoxModelStatusRef.current = 'available';
+      firefoxLangRef.current = 'fr-FR';
+      speechUnsupportedRef.current = false;
+      syncSpeechFallbackIndicator();
+      return;
+    }
+
+    if (frFR === 'downloading' || frGeneric === 'downloading' || fallbackWithoutFlag === 'downloading') {
+      firefoxModelStatusRef.current = 'downloading';
+      firefoxLangRef.current = frFR === 'downloading' || fallbackWithoutFlag === 'downloading' ? 'fr-FR' : 'fr';
+    } else if (
+      frFR === 'downloadable' ||
+      frGeneric === 'downloadable' ||
+      fallbackWithoutFlag === 'downloadable'
+    ) {
+      firefoxModelStatusRef.current = 'downloadable';
+      firefoxLangRef.current =
+        frFR === 'downloadable' || fallbackWithoutFlag === 'downloadable' ? 'fr-FR' : 'fr';
+    } else if (frFR === 'unavailable' && frGeneric === 'unavailable' && fallbackWithoutFlag === 'unavailable') {
+      firefoxModelStatusRef.current = 'unavailable';
+    } else {
+      firefoxModelStatusRef.current = 'unknown';
     }
     syncSpeechFallbackIndicator();
   }, [syncSpeechFallbackIndicator]);
@@ -609,11 +673,14 @@ export function useVoiceAssistant({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        // Éviter echoCancellation/VoiceProcessingIO sur Firefox pour ne pas perturber SpeechRecognition parallèle
+        audio: isFirefoxDesktop()
+          ? true
+          : {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
       });
       backupStartingRef.current = false;
 
@@ -800,12 +867,8 @@ export function useVoiceAssistant({
       discardBackupMediaRecorder();
       resetToIdle();
 
-      if (elapsedMs >= 700 && (isIOSWebKit() || isFirefoxDesktop() || isDesktopSafari())) {
-        if (isFirefoxDesktop()) {
-          speechUnsupportedRef.current = true;
-        } else {
-          preferAudioNextTapRef.current = true;
-        }
+      if (elapsedMs >= 700 && isIOSWebKit()) {
+        preferAudioNextTapRef.current = true;
         syncSpeechFallbackIndicator();
         onInfoRef.current?.(
           'Dictée en direct muette — appuyez sur le micro pour enregistrer en audio.'
@@ -957,35 +1020,64 @@ export function useVoiceAssistant({
       preferAudioNextTapRef.current = false;
 
       const iosDevice = isIOSWebKit();
+      const desktopSafari = isDesktopSafari();
       const firefoxDesktop = isFirefoxDesktop();
       const dualCapture = supportsSimultaneousCapture();
       // Sur iOS WebKit, la 2e session webkitSpeechRecognition reste bloquée par WebKit (#317741) jusqu'au rechargement
       const iosSecondSessionBlocked = iosDevice && iosSpeechConsumedRef.current;
-      // Sur Firefox Desktop, si le modèle local n'est pas prêt, éviter la fenêtre de téléchargement bloquante
-      const firefoxModelBlocked = firefoxDesktop && firefoxModelReadyRef.current === false;
 
       if (firefoxDesktop) {
         void refreshFirefoxSpeechAvailability();
       }
       syncSpeechFallbackIndicator();
 
+      const rawSpeechCtor = getSpeechRecognitionCtor();
+      if (
+        firefoxDesktop &&
+        rawSpeechCtor &&
+        typeof rawSpeechCtor.install === 'function' &&
+        firefoxModelStatusRef.current === 'downloadable' &&
+        !firefoxInstallAttemptedRef.current
+      ) {
+        firefoxInstallAttemptedRef.current = true;
+        void rawSpeechCtor
+          .install({
+            langs: [firefoxLangRef.current],
+            processLocally: true,
+          })
+          .then((installed) => {
+            if (installed) {
+              firefoxModelStatusRef.current = 'available';
+              speechUnsupportedRef.current = false;
+            }
+            void refreshFirefoxSpeechAvailability();
+          })
+          .catch(() => {
+            // Repli audio simultané actif si l'installation locale échoue ou est refusée
+          });
+      }
+
       const SpeechCtor =
         !speechUnsupportedRef.current &&
         !preferAudioThisTap &&
-        !iosSecondSessionBlocked &&
-        !firefoxModelBlocked
-          ? getSpeechRecognitionCtor()
+        !iosSecondSessionBlocked
+          ? rawSpeechCtor
           : null;
       const inSpeechCooldown = Date.now() < speechCooldownUntilRef.current;
 
       if (SpeechCtor && !inSpeechCooldown) {
         try {
           const rec = new SpeechCtor();
-          rec.lang = 'fr-FR';
-          rec.continuous = !iosDevice;
+          rec.lang = firefoxDesktop ? firefoxLangRef.current : 'fr-FR';
+          // Safari (iOS et macOS) gère mal continuous=true lors des réexécutions ; false évite les blocages de 2e session
+          rec.continuous = !(iosDevice || desktopSafari);
           rec.interimResults = true;
           rec.maxAlternatives = 1;
-          if (firefoxDesktop && 'processLocally' in rec) {
+          if (
+            firefoxDesktop &&
+            'processLocally' in rec &&
+            firefoxModelStatusRef.current === 'available'
+          ) {
             rec.processLocally = true;
           }
 
@@ -1094,9 +1186,8 @@ export function useVoiceAssistant({
                 !speechStoppingRef.current
               ) {
                 const isPermanent =
-                  firefoxDesktop ||
                   errType === 'service-not-allowed' ||
-                  errType === 'language-not-supported';
+                  (errType === 'language-not-supported' && !firefoxDesktop);
                 handleMidSessionSpeechFailure(isPermanent);
               }
             }
@@ -1116,7 +1207,7 @@ export function useVoiceAssistant({
                 speechStoppingRef.current = true;
                 finalizeSpeechStop(false);
               } else {
-                handleMidSessionSpeechFailure(firefoxDesktop);
+                handleMidSessionSpeechFailure(false);
               }
             }
           };
@@ -1132,25 +1223,23 @@ export function useVoiceAssistant({
           // 2) Sur Desktop (Chrome/Edge/Firefox), démarrer MediaRecorder simultanément dès ce même geste
           if (dualCapture) {
             void startDualBackupRecorder();
+          } else {
+            // Sans enregistrement simultané (Safari / Android), basculer tôt vers MediaRecorder si SpeechRecognition ne démarre pas
+            speechStartWatchdogRef.current = window.setTimeout(() => {
+              speechStartWatchdogRef.current = null;
+              if (
+                speechRecRef.current === rec &&
+                voiceStateRef.current === 'recording' &&
+                !speechStoppingRef.current &&
+                !speechStartedRef.current &&
+                speechTranscriptRef.current.trim() === ''
+              ) {
+                handleMidSessionSpeechFailure(false);
+              }
+            }, SPEECH_STARTUP_WATCHDOG_MS);
           }
-
-          speechStartWatchdogRef.current = window.setTimeout(() => {
-            speechStartWatchdogRef.current = null;
-            if (
-              speechRecRef.current === rec &&
-              voiceStateRef.current === 'recording' &&
-              !speechStoppingRef.current &&
-              !speechStartedRef.current &&
-              speechTranscriptRef.current.trim() === ''
-            ) {
-              handleMidSessionSpeechFailure(firefoxDesktop);
-            }
-          }, SPEECH_STARTUP_WATCHDOG_MS);
           return;
         } catch {
-          if (firefoxDesktop) {
-            speechUnsupportedRef.current = true;
-          }
           syncSpeechFallbackIndicator();
           discardBackupMediaRecorder();
           teardownSpeech();
