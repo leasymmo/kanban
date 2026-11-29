@@ -32,6 +32,7 @@ use App\Controllers\TaskController;
 use App\Controllers\QuestionController;
 use App\Controllers\PropertyController;
 use App\Controllers\UserController;
+use App\Controllers\VoiceAssistantController;
 
 $router = new Router();
 
@@ -115,6 +116,9 @@ $router->add('PATCH', '/api/answers/{id}', [QuestionController::class, 'updateAn
 $router->add('DELETE', '/api/answers/{id}', [QuestionController::class, 'deleteAnswer']);
 $router->add('POST', '/api/questions/{id}/decision', [QuestionController::class, 'setDecision']);
 $router->add('PATCH', '/api/questions/{id}/decision', [QuestionController::class, 'setDecision']);
+
+// --- Assistant vocal IA ---
+$router->add('POST', '/api/ai/voice-draft', [VoiceAssistantController::class, 'createDraft']);
 
 // Exécution de la requête
 $router->dispatch();

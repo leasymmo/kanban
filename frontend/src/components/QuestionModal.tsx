@@ -4,6 +4,7 @@ import {
   QuestionSimilarityMode,
   SimilarQuestionMatch,
   User,
+  VoiceDraftPayload,
 } from '../types';
 import { api, isAbortError } from '../api/client';
 import { formatQuestionDate } from '../utils/questions';
@@ -13,6 +14,7 @@ import {
   CheckCircle2,
   Loader2,
   Lock,
+  Mic,
   Search,
   Sparkles,
 } from 'lucide-react';
@@ -26,6 +28,8 @@ interface QuestionModalProps {
   editingQuestion?: Question | null;
   initialUserId?: number;
   aiSimilarityAvailable?: boolean;
+  initialDraft?: VoiceDraftPayload | null;
+  voiceTranscript?: string | null;
   onAddQuestion: (data: { sprint_id: number; title: string; details?: string; user_id?: number }) => Promise<void>;
   onUpdateQuestion?: (id: number, data: Partial<Question>) => Promise<void>;
 }
@@ -75,6 +79,8 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
   editingQuestion = null,
   initialUserId,
   aiSimilarityAvailable = false,
+  initialDraft = null,
+  voiceTranscript = null,
   onAddQuestion,
   onUpdateQuestion
 }) => {
@@ -133,6 +139,18 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       setTitle(editingQuestion.title);
       setDetails(editingQuestion.details || '');
       setTargetUserId(editingQuestion.user_id);
+    } else if (initialDraft) {
+      setTitle(initialDraft.title || '');
+      setDetails(initialDraft.description || '');
+      if (
+        isAdmin &&
+        initialDraft.assigned_user_id &&
+        users.some((u) => u.id === initialDraft.assigned_user_id)
+      ) {
+        setTargetUserId(initialDraft.assigned_user_id);
+      } else {
+        setTargetUserId(initialUserId || currentUser?.id || users[0]?.id || 0);
+      }
     } else {
       setTitle('');
       setDetails('');
@@ -150,7 +168,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     lastSentAiWordsRef.current = [];
     // Intentionally omit `users` reference to avoid resetting draft fields mid-typing
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, editingQuestion?.id, initialUserId, currentUser?.id, aiSimilarityAvailable]);
+  }, [isOpen, editingQuestion?.id, initialUserId, initialDraft, currentUser?.id, aiSimilarityAvailable]);
 
   const effectiveMode: QuestionSimilarityMode = serverAiAvailable ? preferredMode : 'lexical';
 
@@ -361,6 +379,20 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       footerClassName="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 bg-[var(--cdh-surface-control)] border-t border-[var(--cdh-border-hairline)] shrink-0"
       footer={footer}
     >
+      {!isEdit && initialDraft && (
+        <div className="px-3 py-2 bg-[var(--cdh-accent-soft)] text-[var(--cdh-text-primary)] border border-[var(--cdh-accent)]/25 rounded-cdh-md text-xs flex items-start gap-2">
+          <Mic className="w-3.5 h-3.5 text-[var(--cdh-accent)] shrink-0 mt-0.5" strokeWidth={2} />
+          <div className="min-w-0">
+            <span className="font-semibold text-[var(--cdh-info)]">Pré-rempli par l’assistant vocal</span>
+            {voiceTranscript && (
+              <p className="text-[11px] text-[var(--cdh-text-secondary)] italic line-clamp-2 mt-0.5">
+                « {voiceTranscript} »
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"

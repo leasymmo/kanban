@@ -50,7 +50,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
     <div
       className={`fixed z-[60] ${
         hasBottomDock
-          ? 'bottom-[max(5.25rem,calc(4.5rem+env(safe-area-inset-bottom)))] lg:bottom-5'
+          ? 'bottom-[max(5.25rem,calc(4.5rem+env(safe-area-inset-bottom)))]'
           : 'bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-5'
       } left-3 right-3 sm:left-auto sm:right-5 sm:w-full sm:max-w-sm flex flex-col gap-2 pointer-events-none`}
     >

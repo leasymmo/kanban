@@ -45,6 +45,13 @@ final class Config
         return $model !== '' ? $model : 'gemini-embedding-001';
     }
 
+    public static function geminiVoiceModel(): string
+    {
+        $config = self::all();
+        $model = trim((string)($config['ai']['gemini_voice_model'] ?? 'gemini-3.5-flash-lite'));
+        return $model !== '' ? $model : 'gemini-3.5-flash-lite';
+    }
+
     public static function embeddingDimensions(): int
     {
         $config = self::all();

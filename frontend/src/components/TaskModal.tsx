@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useId, useMemo } from 'react';
-import { Task, User, Property, TaskPriority, TaskStatus } from '../types';
+import { Task, User, Property, TaskPriority, TaskStatus, VoiceDraftPayload } from '../types';
 import { useSubtaskTreeEditor } from '../hooks/useSubtaskTreeEditor';
 import { SubtaskTreeEditor } from './task-modal/SubtaskTreeEditor';
 import { Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
-import { AlertCircle, ClipboardList, Sparkles, Zap } from 'lucide-react';
+import { AlertCircle, ClipboardList, Mic, Sparkles, Zap } from 'lucide-react';
 
 interface TaskModalProps {
   isOpen: boolean;
@@ -17,6 +17,8 @@ interface TaskModalProps {
   initialPropertyId?: number | null;
   initialAssignedTo?: number | null;
   creationSource?: 'tasks' | 'meeting';
+  initialDraft?: VoiceDraftPayload | null;
+  voiceTranscript?: string | null;
   onSave: (taskData: any) => Promise<void>;
 }
 
@@ -32,6 +34,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   initialPropertyId = null,
   initialAssignedTo,
   creationSource = 'tasks',
+  initialDraft = null,
+  voiceTranscript = null,
   onSave
 }) => {
   const isEdit = !!task;
@@ -60,6 +64,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     subtaskTree,
     stats: subtaskStats,
     initFromSubtasks,
+    initDraftSubtasks,
     resetTree,
     addRootSubtask,
     addChildSubtask,
@@ -84,6 +89,39 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setDueDate(task.due_date ? task.due_date.substring(0, 10) : '');
       setIsStarred(!!task.is_starred);
       initFromSubtasks(task.subtasks || []);
+    } else if (initialDraft) {
+      setTitle(initialDraft.title || '');
+      setDescription(initialDraft.description || '');
+      setStatus(initialDraft.status || initialStatus || 'todo');
+      setPriority(initialDraft.priority || 'medium');
+      const validPropIds = (initialDraft.property_ids || []).filter((id) =>
+        properties.some((p) => p.id === id)
+      );
+      setPropertyId(validPropIds[0] ?? initialPropertyId ?? '');
+      setSelectedPropertyIds(
+        validPropIds.length > 0 ? validPropIds : initialPropertyId ? [initialPropertyId] : []
+      );
+      if (isAdmin) {
+        if (
+          initialDraft.assigned_user_id &&
+          assignableUsers.some((u) => u.id === initialDraft.assigned_user_id)
+        ) {
+          setAssignedTo(initialDraft.assigned_user_id);
+        } else if (initialAssignedTo !== undefined) {
+          setAssignedTo(initialAssignedTo || '');
+        } else {
+          setAssignedTo(currentUser?.id || assignableUsers[0]?.id || '');
+        }
+      } else {
+        setAssignedTo(currentUser?.id || assignableUsers[0]?.id || '');
+      }
+      setDueDate(initialDraft.due_date ? initialDraft.due_date.substring(0, 10) : '');
+      setIsStarred(!!initialDraft.is_starred);
+      if (initialDraft.subtasks && initialDraft.subtasks.length > 0) {
+        initDraftSubtasks(initialDraft.subtasks);
+      } else {
+        resetTree();
+      }
     } else {
       setTitle('');
       setDescription('');
@@ -111,10 +149,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     initialStatus,
     initialPropertyId,
     initialAssignedTo,
+    initialDraft,
+    properties,
     isAdmin,
     currentUser?.id,
     assignableUsers,
     initFromSubtasks,
+    initDraftSubtasks,
     resetTree,
   ]);
 
@@ -270,6 +311,20 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       footerClassName="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 bg-[var(--cdh-surface-control)] border-t border-[var(--cdh-border-hairline)] shrink-0"
       footer={footer}
     >
+      {!isEdit && initialDraft && (
+        <div className="px-3 py-2 bg-[var(--cdh-accent-soft)] text-[var(--cdh-text-primary)] border border-[var(--cdh-accent)]/25 rounded-cdh-md text-xs flex items-start gap-2">
+          <Mic className="w-3.5 h-3.5 text-[var(--cdh-accent)] shrink-0 mt-0.5" strokeWidth={2} />
+          <div className="min-w-0">
+            <span className="font-semibold text-[var(--cdh-info)]">Pré-rempli par l’assistant vocal</span>
+            {voiceTranscript && (
+              <p className="text-[11px] text-[var(--cdh-text-secondary)] italic line-clamp-2 mt-0.5">
+                « {voiceTranscript} »
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"

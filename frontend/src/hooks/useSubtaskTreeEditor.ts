@@ -109,6 +109,22 @@ export function useSubtaskTreeEditor() {
     setSubtaskTree(mapFromHierarchical(buildSubtaskTree(rawSubtasks || [])));
   }, []);
 
+  const initDraftSubtasks = useCallback((titles: string[]) => {
+    const now = Date.now();
+    const nodes: ModalSubtaskNode[] = [];
+    titles.forEach((rawTitle, idx) => {
+      const clean = rawTitle.trim();
+      if (!clean) return;
+      nodes.push({
+        tempId: `voice-${now}-${idx}`,
+        title: clean,
+        is_done: false,
+        children: [],
+      });
+    });
+    setSubtaskTree(nodes);
+  }, []);
+
   const resetTree = useCallback(() => {
     setSubtaskTree([]);
   }, []);
@@ -213,6 +229,7 @@ export function useSubtaskTreeEditor() {
     subtaskTree,
     stats,
     initFromSubtasks,
+    initDraftSubtasks,
     resetTree,
     addRootSubtask,
     addChildSubtask,

@@ -11,6 +11,7 @@ import {
   SimilarQuestionsResponse,
   SprintDetailsPayload,
   SprintMeetingSummary,
+  VoiceDraftResponse,
 } from '../types';
 
 function getStoredToken(): string | null {
@@ -500,6 +501,48 @@ export const api = {
       user: User;
     }>('/users/me/avatar', {
       method: 'DELETE',
+    });
+  },
+
+  // Assistant vocal IA
+  async createVoiceDraft(
+    payload: {
+      audioBlob: Blob;
+      mimeType: string;
+      contextTab: 'tasks' | 'questions' | 'meeting';
+      sprintId?: number | null;
+    },
+    signal?: AbortSignal
+  ) {
+    const ext = payload.mimeType.includes('mp4')
+      ? 'm4a'
+      : payload.mimeType.includes('aac')
+      ? 'aac'
+      : payload.mimeType.includes('ogg')
+      ? 'ogg'
+      : 'webm';
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const clientDate = `${yyyy}-${mm}-${dd}`;
+    const weekdays = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+    const clientWeekday = weekdays[now.getDay()] || '';
+
+    const formData = new FormData();
+    formData.append('audio', payload.audioBlob, `voice-memo.${ext}`);
+    formData.append('mime_type', payload.mimeType);
+    formData.append('context_tab', payload.contextTab);
+    if (payload.sprintId) {
+      formData.append('sprint_id', String(payload.sprintId));
+    }
+    formData.append('client_date', clientDate);
+    formData.append('client_weekday', clientWeekday);
+
+    return request<VoiceDraftResponse>('/ai/voice-draft', {
+      method: 'POST',
+      body: formData,
+      signal,
     });
   }
 };

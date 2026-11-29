@@ -7,6 +7,8 @@ import {
   Property,
   TaskStatus,
   SprintDetailsPayload,
+  VoiceDraftPayload,
+  VoiceDraftResponse,
 } from './types';
 import { api, isAbortError, isNetworkError, setUnauthorizedHandler } from './api/client';
 import { useTheme } from './contexts/ThemeContext';
@@ -33,6 +35,8 @@ import {
 import { CreatedTaskBatch, scheduleTaskMotionFeedback } from './utils/taskMotion';
 import { Navbar } from './components/Navbar';
 import { TasksTab } from './components/TasksTab';
+import { VoiceAssistantDock } from './components/VoiceAssistantDock';
+import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 import { RefreshCw, AlertCircle } from 'lucide-react';
 
 const LoginPage = React.lazy(() =>
@@ -159,6 +163,18 @@ export const App: React.FC = () => {
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
   const [editingMeetingQuestion, setEditingMeetingQuestion] = useState<Question | null>(null);
   const [aiSimilarityAvailable, setAiSimilarityAvailable] = useState(false);
+  const [voiceTaskDraft, setVoiceTaskDraft] = useState<{
+    draft: VoiceDraftPayload;
+    transcript: string;
+  } | null>(null);
+  const [voiceQuickTaskDraft, setVoiceQuickTaskDraft] = useState<{
+    draft: VoiceDraftPayload;
+    transcript: string;
+  } | null>(null);
+  const [voiceQuestionDraft, setVoiceQuestionDraft] = useState<{
+    draft: VoiceDraftPayload;
+    transcript: string;
+  } | null>(null);
 
   // Filtres & préférences de tri des tâches
   const taskFilters = useTaskFilters(properties, currentUser);
@@ -446,6 +462,9 @@ export const App: React.FC = () => {
     setIsQuestionModalOpen(false);
     setEditingMeetingQuestion(null);
     setAiSimilarityAvailable(false);
+    setVoiceTaskDraft(null);
+    setVoiceQuickTaskDraft(null);
+    setVoiceQuestionDraft(null);
     paginatedTasksRef.current.resetStore();
     paginatedQuestionsRef.current.resetStore();
     meetingDataRef.current.resetStore();
@@ -590,6 +609,7 @@ export const App: React.FC = () => {
       assignedTo?: number | null;
       source?: 'tasks' | 'meeting';
     }) => {
+      setVoiceTaskDraft(null);
       setEditingTask(null);
       setTaskModalInitialStatus(options?.status || 'todo');
       setTaskModalInitialPropertyId(options?.propertyId ?? null);
@@ -702,9 +722,20 @@ export const App: React.FC = () => {
     [sprints, currentSprintId]
   );
 
+  const canUseVoiceAssistant =
+    !!currentUser &&
+    !!activeSprint &&
+    !isLoading &&
+    !apiError &&
+    !isReadOnly &&
+    currentUser.role !== 'read' &&
+    !(activeTab === 'meeting' && activeSprint.status === 'closed');
+
   useEffect(() => {
-    setHasBottomDock(!!currentUser && activeTab === 'meeting' && !!activeSprint);
-  }, [currentUser, activeTab, activeSprint, setHasBottomDock]);
+    setHasBottomDock(
+      canUseVoiceAssistant || (!!currentUser && activeTab === 'meeting' && !!activeSprint)
+    );
+  }, [canUseVoiceAssistant, currentUser, activeTab, activeSprint, setHasBottomDock]);
 
   const consumeLastCreatedBatch = useCallback(() => setLastCreatedBatch(null), []);
 
@@ -794,11 +825,13 @@ export const App: React.FC = () => {
           saveUserPreferences(currentUser.id, { activeTab: 'questions' });
           crossTabModalTimerRef.current = window.setTimeout(() => {
             crossTabModalTimerRef.current = null;
+            setVoiceQuestionDraft(null);
             setEditingMeetingQuestion(null);
             setIsQuestionModalOpen(true);
           }, 220);
           return;
         }
+        setVoiceQuestionDraft(null);
         setEditingMeetingQuestion(null);
         setIsQuestionModalOpen(true);
       }
@@ -843,6 +876,7 @@ export const App: React.FC = () => {
   }, [properties, activeSprint, paginatedTasks.facets.property_counts]);
 
   const handleEditTask = useCallback((t: Task) => {
+    setVoiceTaskDraft(null);
     setEditingTask(t);
     setIsTaskModalOpen(true);
   }, []);
@@ -855,16 +889,19 @@ export const App: React.FC = () => {
   }, [meetingData]);
 
   const handleMeetingAddNewTask = useCallback((pendingTaskToEdit?: Task | null) => {
+    setVoiceQuickTaskDraft(null);
     setEditingPendingTask(pendingTaskToEdit || null);
     setIsMeetingQuickModalOpen(true);
   }, []);
 
   const handleMeetingAddNewQuestion = useCallback(() => {
+    setVoiceQuestionDraft(null);
     setEditingMeetingQuestion(null);
     setIsQuestionModalOpen(true);
   }, []);
 
   const handleMeetingEditQuestion = useCallback((question: Question) => {
+    setVoiceQuestionDraft(null);
     setEditingMeetingQuestion(question);
     setIsQuestionModalOpen(true);
   }, []);
@@ -876,6 +913,41 @@ export const App: React.FC = () => {
     (isAdminPanelOpen && currentUser?.role === 'admin') ||
     isSettingsOpen ||
     isQuestionModalOpen;
+
+  const handleVoiceDraftReady = useCallback((res: VoiceDraftResponse) => {
+    if (res.target_type === 'pending_task') {
+      setEditingPendingTask(null);
+      setVoiceQuickTaskDraft({ draft: res.draft, transcript: res.transcript });
+      setIsMeetingQuickModalOpen(true);
+      return;
+    }
+
+    if (res.target_type === 'question') {
+      setEditingMeetingQuestion(null);
+      setVoiceQuestionDraft({ draft: res.draft, transcript: res.transcript });
+      setIsQuestionModalOpen(true);
+      return;
+    }
+
+    setEditingTask(null);
+    setTaskModalInitialStatus(res.draft.status || 'todo');
+    setTaskModalInitialPropertyId(null);
+    setTaskModalInitialAssignedTo(undefined);
+    setTaskModalCreationSource('tasks');
+    setVoiceTaskDraft({ draft: res.draft, transcript: res.transcript });
+    setIsTaskModalOpen(true);
+  }, []);
+
+  const voiceAssistant = useVoiceAssistant({
+    enabled: canUseVoiceAssistant,
+    aiAvailable: aiSimilarityAvailable,
+    hasOpenModal: hasAnyModalOpen,
+    contextTab: activeTab,
+    sprintId: activeSprint?.id ?? null,
+    onDraftReady: handleVoiceDraftReady,
+    onError: showErrorToast,
+    onInfo: (msg) => showToast(msg, 'info'),
+  });
 
   if (isLoading && !currentUser) {
     return (
@@ -1126,7 +1198,10 @@ export const App: React.FC = () => {
         <Suspense fallback={null}>
           <TaskModal
             isOpen
-            onClose={() => setIsTaskModalOpen(false)}
+            onClose={() => {
+              setIsTaskModalOpen(false);
+              setVoiceTaskDraft(null);
+            }}
             task={editingTask}
             sprintId={activeSprint.id}
             currentUser={currentUser}
@@ -1136,6 +1211,8 @@ export const App: React.FC = () => {
             initialPropertyId={taskModalInitialPropertyId}
             initialAssignedTo={taskModalInitialAssignedTo}
             creationSource={taskModalCreationSource}
+            initialDraft={voiceTaskDraft?.draft}
+            voiceTranscript={voiceTaskDraft?.transcript}
             onSave={saveTask}
           />
         </Suspense>
@@ -1160,6 +1237,7 @@ export const App: React.FC = () => {
             onClose={() => {
               setIsMeetingQuickModalOpen(false);
               setEditingPendingTask(null);
+              setVoiceQuickTaskDraft(null);
             }}
             sprintId={activeSprint.id}
             nextSprintNumber={activeSprint.number + 1}
@@ -1167,6 +1245,8 @@ export const App: React.FC = () => {
             users={allUsers}
             properties={sprintProperties}
             editingTask={editingPendingTask}
+            initialDraft={voiceQuickTaskDraft?.draft}
+            voiceTranscript={voiceQuickTaskDraft?.transcript}
             onSave={saveTask}
           />
         </Suspense>
@@ -1179,16 +1259,33 @@ export const App: React.FC = () => {
             onClose={() => {
               setIsQuestionModalOpen(false);
               setEditingMeetingQuestion(null);
+              setVoiceQuestionDraft(null);
             }}
             sprintId={activeSprint.id}
             users={allUsers}
             currentUser={currentUser}
             editingQuestion={editingMeetingQuestion}
             aiSimilarityAvailable={aiSimilarityAvailable}
+            initialDraft={voiceQuestionDraft?.draft}
+            voiceTranscript={voiceQuestionDraft?.transcript}
             onAddQuestion={handleAddQuestion}
             onUpdateQuestion={handleUpdateQuestion}
           />
         </Suspense>
+      )}
+
+      {canUseVoiceAssistant && (
+        <VoiceAssistantDock
+          voiceState={voiceAssistant.voiceState}
+          elapsedSeconds={voiceAssistant.elapsedSeconds}
+          aiAvailable={aiSimilarityAvailable}
+          contextTab={activeTab}
+          onStartFromButton={() => {
+            void voiceAssistant.startRecording('button');
+          }}
+          onStopAndSend={voiceAssistant.stopRecordingAndSend}
+          onCancel={voiceAssistant.cancelAll}
+        />
       )}
 
       {isAdminPanelOpen && currentUser?.role === 'admin' && (

@@ -243,3 +243,25 @@ export interface SimilarQuestionsResponse {
   fallback_reason: string | null;
   matches: SimilarQuestionMatch[];
 }
+
+export type VoiceDraftTargetType = 'task' | 'pending_task' | 'question';
+
+export interface VoiceDraftPayload {
+  title: string;
+  description: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  due_date: string | null;
+  property_ids: number[];
+  assigned_user_id: number | null;
+  is_starred: boolean;
+  subtasks: string[];
+}
+
+export interface VoiceDraftResponse {
+  success: boolean;
+  model_used: string;
+  transcript: string;
+  target_type: VoiceDraftTargetType;
+  draft: VoiceDraftPayload;
+}

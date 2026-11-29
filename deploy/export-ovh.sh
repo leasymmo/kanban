@@ -68,6 +68,7 @@ if [ -f "$PROJECT_ROOT/backend/.env" ]; then
     DB_PASS=$(grep -E '^DB_PASSWORD=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
     GEMINI_KEY=$(grep -E '^GEMINI_API_KEY=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
     GEMINI_MODEL=$(grep -E '^GEMINI_EMBEDDING_MODEL=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
+    GEMINI_VOICE_MODEL=$(grep -E '^GEMINI_VOICE_MODEL=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
     GEMINI_DIMS=$(grep -E '^GEMINI_EMBEDDING_DIMENSIONS=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
 
     cat << EOF > "$BUILD_DIR/api/config/config.local.php"
@@ -85,6 +86,7 @@ return [
     'ai' => [
         'gemini_api_key' => '${GEMINI_KEY}',
         'gemini_embedding_model' => '${GEMINI_MODEL:-gemini-embedding-001}',
+        'gemini_voice_model' => '${GEMINI_VOICE_MODEL:-gemini-3.5-flash-lite}',
         'embedding_dimensions' => ${GEMINI_DIMS:-768},
     ]
 ];

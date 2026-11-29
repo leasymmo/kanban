@@ -14,10 +14,11 @@ return [
         'password' => 'VOTRE_MOT_DE_PASSE_MYSQL_ICI',
         'charset' => 'utf8mb4',
     ],
-    // Optionnel : détection sémantique des questions similaires via Google Gemini
+    // Optionnel : détection sémantique & assistant vocal via Google Gemini
     'ai' => [
         'gemini_api_key' => '',
         'gemini_embedding_model' => 'gemini-embedding-001',
+        'gemini_voice_model' => 'gemini-3.5-flash-lite',
         'embedding_dimensions' => 768,
     ],
 ];

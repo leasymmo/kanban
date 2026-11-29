@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useId, useMemo } from 'react';
-import { Task, User, Property, TaskPriority } from '../types';
+import { Task, User, Property, TaskPriority, VoiceDraftPayload } from '../types';
 import { ensureWhiteTextContrast } from '../utils/color';
 import { Avatar, Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
-import { Sparkles, Plus, Trash2, AlertCircle } from 'lucide-react';
+import { Sparkles, Plus, Trash2, AlertCircle, Mic } from 'lucide-react';
 
 interface MeetingQuickTaskModalProps {
   isOpen: boolean;
@@ -13,6 +13,8 @@ interface MeetingQuickTaskModalProps {
   users: User[];
   properties: Property[];
   editingTask?: Task | null;
+  initialDraft?: VoiceDraftPayload | null;
+  voiceTranscript?: string | null;
   onSave: (taskData: any) => Promise<void>;
 }
 
@@ -32,6 +34,8 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
   users,
   properties,
   editingTask = null,
+  initialDraft = null,
+  voiceTranscript = null,
   onSave
 }) => {
   const isEdit = !!editingTask;
@@ -76,6 +80,34 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
           is_done: st.is_done
         }))
       );
+    } else if (initialDraft) {
+      setTitle(initialDraft.title || '');
+      setDescription(initialDraft.description || '');
+      setPriority(initialDraft.priority || 'medium');
+      if (
+        initialDraft.assigned_user_id &&
+        assignableUsers.some((u) => u.id === initialDraft.assigned_user_id)
+      ) {
+        setAssignedTo(initialDraft.assigned_user_id);
+      } else {
+        setAssignedTo('');
+      }
+      const validPropIds = (initialDraft.property_ids || []).filter((id) =>
+        properties.some((p) => p.id === id)
+      );
+      setPropertyId(validPropIds[0] ?? '');
+      setSelectedPropertyIds(validPropIds);
+      setDueDate(initialDraft.due_date ? initialDraft.due_date.substring(0, 10) : '');
+      const now = Date.now();
+      setSubtasks(
+        (initialDraft.subtasks || [])
+          .filter((st) => st.trim() !== '')
+          .map((st, idx) => ({
+            temp_id: `voice-qst-${now}-${idx}`,
+            title: st.trim(),
+            is_done: 0,
+          }))
+      );
     } else {
       setTitle('');
       setDescription('');
@@ -88,7 +120,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
     }
     setNewSubtaskTitle('');
     setError(null);
-  }, [isOpen, editingTask]);
+  }, [isOpen, editingTask, initialDraft, assignableUsers, properties]);
 
   const toggleProperty = useCallback((propId: number) => {
     setSelectedPropertyIds((prev) =>
@@ -248,6 +280,20 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       footerClassName="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 bg-[var(--cdh-surface-control)] border-t border-[var(--cdh-border-hairline)] shrink-0"
       footer={footer}
     >
+      {!isEdit && initialDraft && (
+        <div className="px-3 py-2 bg-[var(--cdh-accent-soft)] text-[var(--cdh-text-primary)] border border-[var(--cdh-accent)]/25 rounded-cdh-md text-xs flex items-start gap-2">
+          <Mic className="w-3.5 h-3.5 text-[var(--cdh-accent)] shrink-0 mt-0.5" strokeWidth={2} />
+          <div className="min-w-0">
+            <span className="font-semibold text-[var(--cdh-info)]">Pré-rempli par l’assistant vocal</span>
+            {voiceTranscript && (
+              <p className="text-[11px] text-[var(--cdh-text-secondary)] italic line-clamp-2 mt-0.5">
+                « {voiceTranscript} »
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"

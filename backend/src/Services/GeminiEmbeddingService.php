@@ -56,12 +56,12 @@ final class GeminiEmbeddingService
             'outputDimensionality' => $dims,
         ];
 
-        $response = self::postJson($url, $payload, $apiKey, $timeoutSec);
-        if (!is_array($response)) {
+        $response = GeminiHttpClient::postJson($url, $payload, $apiKey, $timeoutSec);
+        if (!$response['ok'] || !is_array($response['data'])) {
             return null;
         }
 
-        $values = $response['embedding']['values'] ?? null;
+        $values = $response['data']['embedding']['values'] ?? null;
         if (!is_array($values) || empty($values)) {
             return null;
         }
@@ -100,12 +100,12 @@ final class GeminiEmbeddingService
             ];
         }
 
-        $response = self::postJson($url, ['requests' => $requests], $apiKey, $timeoutSec);
-        if (!is_array($response)) {
+        $response = GeminiHttpClient::postJson($url, ['requests' => $requests], $apiKey, $timeoutSec);
+        if (!$response['ok'] || !is_array($response['data'])) {
             return null;
         }
 
-        $embeddings = $response['embeddings'] ?? null;
+        $embeddings = $response['data']['embeddings'] ?? null;
         if (!is_array($embeddings) || count($embeddings) !== count($texts)) {
             return null;
         }
@@ -203,84 +203,5 @@ final class GeminiEmbeddingService
             $floats[$i] = $f / $norm;
         }
         return $floats;
-    }
-
-    /**
-     * Envoie une requête HTTP POST JSON vers l'API Gemini (cURL prioritaire, repli stream).
-     *
-     * @param array<string, mixed> $payload
-     * @return array<string, mixed>|null
-     */
-    private static function postJson(string $url, array $payload, string $apiKey, int $timeoutSec): ?array
-    {
-        $jsonBody = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if ($jsonBody === false) {
-            return null;
-        }
-
-        $rawResponse = null;
-        $httpCode = 0;
-
-        if (function_exists('curl_init')) {
-            $ch = curl_init($url);
-            if ($ch === false) {
-                return null;
-            }
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => $jsonBody,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => min(4, $timeoutSec),
-                CURLOPT_TIMEOUT => $timeoutSec,
-                CURLOPT_HTTPHEADER => [
-                    'Content-Type: application/json',
-                    'x-goog-api-key: ' . $apiKey,
-                ],
-            ]);
-            $res = curl_exec($ch);
-            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $curlErr = curl_error($ch);
-            curl_close($ch);
-
-            if ($res === false) {
-                error_log('GeminiEmbeddingService cURL error: ' . $curlErr);
-                return null;
-            }
-            $rawResponse = (string)$res;
-        } elseif (filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)) {
-            $context = stream_context_create([
-                'http' => [
-                    'method' => 'POST',
-                    'header' => "Content-Type: application/json\r\nx-goog-api-key: {$apiKey}\r\n",
-                    'content' => $jsonBody,
-                    'timeout' => $timeoutSec,
-                    'ignore_errors' => true,
-                ],
-            ]);
-            $res = @file_get_contents($url, false, $context);
-            if ($res === false) {
-                error_log('GeminiEmbeddingService stream request failed');
-                return null;
-            }
-            $rawResponse = $res;
-            if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
-                $httpCode = (int)$m[1];
-            }
-        } else {
-            return null;
-        }
-
-        if ($httpCode >= 400 || $httpCode === 0) {
-            error_log('GeminiEmbeddingService HTTP ' . $httpCode . ': ' . mb_substr($rawResponse, 0, 300));
-            return null;
-        }
-
-        $decoded = json_decode($rawResponse, true);
-        if (!is_array($decoded)) {
-            error_log('GeminiEmbeddingService invalid JSON response');
-            return null;
-        }
-
-        return $decoded;
     }
 }

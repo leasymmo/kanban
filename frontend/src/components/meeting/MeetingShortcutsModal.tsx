@@ -96,6 +96,10 @@ export const MeetingShortcutsModal: React.FC<MeetingShortcutsModalProps> = ({
                   </span>
                 </div>
               )}
+              <div className="flex items-center justify-between gap-3 py-1">
+                <span className="text-[var(--cdh-text-primary)] font-medium">Assistant vocal (maintenir pour dicter)</span>
+                <KeyBadge>M</KeyBadge>
+              </div>
             </div>
           </div>
         )}
