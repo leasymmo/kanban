@@ -207,9 +207,9 @@ export const PropertyMultiSelect: React.FC<PropertyMultiSelectProps> = React.mem
             </div>
           )}
 
-          {/* Grille verticale bornée (scroll vertical tactile à 1 doigt) */}
+          {/* Grille verticale bornée à 2 lignes visibles (scroll vertical tactile à 1 doigt) */}
           <div
-            className="p-2 max-h-[136px] sm:max-h-[118px] overflow-y-auto overscroll-contain grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+            className="p-2 max-h-[100px] sm:max-h-[88px] overflow-y-auto overscroll-contain grid grid-cols-2 sm:grid-cols-3 gap-1.5"
             style={{
               WebkitOverflowScrolling: 'touch',
               touchAction: 'pan-y',
