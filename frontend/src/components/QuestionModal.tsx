@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import {
   Question,
   QuestionSimilarityMode,
@@ -31,6 +31,40 @@ interface QuestionModalProps {
 }
 
 const MIN_SIMILARITY_QUERY_CHARS = 4;
+
+/**
+ * Extrait les mots significatifs (>= 2 caractères) pour détecter l'ajout ou la suppression d'un mot.
+ */
+function extractSimilarityWords(title: string, details: string): string[] {
+  const combined = `${title} ${details}`.trim().toLowerCase();
+  if (!combined) return [];
+  return combined
+    .split(/[\s'’\-/,.;:!?()]+/)
+    .filter((word) => word.length >= 2);
+}
+
+/**
+ * Indique si une nouvelle requête IA est justifiée (premier appel, mot en plus/en moins,
+ * ou remplacement d'au moins 2 mots différents comme un copier-coller).
+ */
+function shouldTriggerAiSearch(prevWords: string[], nextWords: string[]): boolean {
+  if (prevWords.length === 0) {
+    return nextWords.length > 0;
+  }
+  if (prevWords.length !== nextWords.length) {
+    return true;
+  }
+  let diffCount = 0;
+  for (let i = 0; i < nextWords.length; i++) {
+    if (prevWords[i] !== nextWords[i]) {
+      diffCount += 1;
+      if (diffCount >= 2) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 export const QuestionModal: React.FC<QuestionModalProps> = ({
   isOpen,
@@ -69,12 +103,31 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [hasSearchedSimilar, setHasSearchedSimilar] = useState(false);
 
+  const lastSentAiWordsRef = useRef<string[]>([]);
+  const aiTimerRef = useRef<number | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const aiPendingRef = useRef(false);
+
+  const clearAiSearchSchedule = () => {
+    if (aiTimerRef.current !== null) {
+      window.clearTimeout(aiTimerRef.current);
+      aiTimerRef.current = null;
+    }
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    aiPendingRef.current = false;
+  };
+
   useEffect(() => {
     setServerAiAvailable(aiSimilarityAvailable);
   }, [aiSimilarityAvailable]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      clearAiSearchSchedule();
+      lastSentAiWordsRef.current = [];
+      return;
+    }
 
     if (editingQuestion) {
       setTitle(editingQuestion.title);
@@ -93,6 +146,8 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     setUsedMode(aiSimilarityAvailable ? 'ai' : 'lexical');
     setFallbackReason(null);
     setHasSearchedSimilar(false);
+    clearAiSearchSchedule();
+    lastSentAiWordsRef.current = [];
     // Intentionally omit `users` reference to avoid resetting draft fields mid-typing
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, editingQuestion?.id, initialUserId, currentUser?.id, aiSimilarityAvailable]);
@@ -108,6 +163,8 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     const trimmedDetails = details.trim();
 
     if (trimmedTitle.length < MIN_SIMILARITY_QUERY_CHARS) {
+      clearAiSearchSchedule();
+      lastSentAiWordsRef.current = [];
       setSimilarMatches([]);
       setIsSearchingSimilar(false);
       setHasSearchedSimilar(false);
@@ -115,8 +172,69 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       return;
     }
 
+    if (effectiveMode === 'ai') {
+      const currentWords = extractSimilarityWords(trimmedTitle, trimmedDetails);
+      const shouldRun =
+        aiPendingRef.current ||
+        shouldTriggerAiSearch(lastSentAiWordsRef.current, currentWords);
+
+      if (!shouldRun) {
+        return;
+      }
+
+      if (aiTimerRef.current !== null) {
+        window.clearTimeout(aiTimerRef.current);
+      }
+      aiAbortRef.current?.abort();
+
+      const controller = new AbortController();
+      aiAbortRef.current = controller;
+      aiPendingRef.current = true;
+      setIsSearchingSimilar(true);
+
+      aiTimerRef.current = window.setTimeout(async () => {
+        aiTimerRef.current = null;
+        aiPendingRef.current = false;
+        lastSentAiWordsRef.current = currentWords;
+        try {
+          const res = await api.findSimilarQuestions(
+            {
+              query: trimmedTitle,
+              details: trimmedDetails || undefined,
+              mode: 'ai',
+              limit: 5,
+            },
+            controller.signal
+          );
+          if (controller.signal.aborted) return;
+
+          setServerAiAvailable(res.ai_available);
+          if (!res.ai_available && preferredMode === 'ai') {
+            setPreferredMode('lexical');
+          }
+          setSimilarMatches(res.matches || []);
+          setUsedMode(res.used_mode);
+          setFallbackReason(res.fallback_reason || null);
+          setHasSearchedSimilar(true);
+        } catch (err) {
+          if (isAbortError(err) || controller.signal.aborted) return;
+          lastSentAiWordsRef.current = [];
+          setFallbackReason("Impossible de vérifier l'historique pour le moment.");
+          setHasSearchedSimilar(true);
+        } finally {
+          if (!controller.signal.aborted) {
+            setIsSearchingSimilar(false);
+          }
+        }
+      }, 600);
+
+      return;
+    }
+
+    // Mode lexical : réactif localement sans coût API
+    clearAiSearchSchedule();
+    lastSentAiWordsRef.current = [];
     const controller = new AbortController();
-    const delayMs = effectiveMode === 'ai' ? 550 : 280;
     setIsSearchingSimilar(true);
 
     const timerId = window.setTimeout(async () => {
@@ -125,7 +243,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           {
             query: trimmedTitle,
             details: trimmedDetails || undefined,
-            mode: effectiveMode,
+            mode: 'lexical',
             limit: 5,
           },
           controller.signal
@@ -133,9 +251,6 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
         if (controller.signal.aborted) return;
 
         setServerAiAvailable(res.ai_available);
-        if (!res.ai_available && preferredMode === 'ai') {
-          setPreferredMode('lexical');
-        }
         setSimilarMatches(res.matches || []);
         setUsedMode(res.used_mode);
         setFallbackReason(res.fallback_reason || null);
@@ -149,13 +264,17 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           setIsSearchingSimilar(false);
         }
       }
-    }, delayMs);
+    }, 280);
 
     return () => {
       window.clearTimeout(timerId);
       controller.abort();
     };
   }, [isOpen, isEdit, title, details, effectiveMode, preferredMode]);
+
+  useEffect(() => {
+    return () => clearAiSearchSchedule();
+  }, []);
 
   const hasOrphanAuthor =
     isEdit && editingQuestion && !users.some((u) => u.id === editingQuestion.user_id);
