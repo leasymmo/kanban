@@ -26,8 +26,8 @@ import {
   TaskViewMode,
 } from './utils/cookies';
 import {
+  buildQuestionCriteriaFromPrefs,
   buildSprintDetailsRequestParams,
-  QuestionQueryCriteria,
   TaskQueryCriteria,
 } from './utils/paginationParams';
 import { CreatedTaskBatch, scheduleTaskMotionFeedback } from './utils/taskMotion';
@@ -209,6 +209,7 @@ export const App: React.FC = () => {
   // Store paginé des questions (Onglet Questions)
   const paginatedQuestions = usePaginatedQuestions({
     sprintId: currentSprintId,
+    currentUser,
     enabled: !!currentUser && !!currentSprintId && activeTab === 'questions',
     onError: showErrorToast,
   });
@@ -252,20 +253,6 @@ export const App: React.FC = () => {
     []
   );
 
-  const buildDefaultQuestionCriteria = useCallback(
-    (sprintId: number): QuestionQueryCriteria => ({
-      sprintId,
-      userFilter: 'me',
-      search: '',
-      decisionStatus: 'all',
-      hasAnswers: 'all',
-      answeredByMe: null,
-      sortBy: 'created_at',
-      sortDir: 'asc',
-    }),
-    []
-  );
-
   const applySprintDetailsPayload = useCallback(
     (details: SprintDetailsPayload, prefUserId: number | null, matchedHintUser: boolean) => {
       setIsReadOnly(details.is_read_only);
@@ -279,14 +266,14 @@ export const App: React.FC = () => {
         );
         paginatedQuestionsRef.current.hydrateFromServerPayload(
           details.questions_page,
-          buildDefaultQuestionCriteria(details.sprint.id)
+          buildQuestionCriteriaFromPrefs(prefUserId, details.sprint.id)
         );
       } else {
         paginatedTasksRef.current.resetStore();
         paginatedQuestionsRef.current.resetStore();
       }
     },
-    [buildCurrentTaskCriteria, buildDefaultQuestionCriteria]
+    [buildCurrentTaskCriteria]
   );
 
   const loadSprintDetails = useCallback(

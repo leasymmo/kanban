@@ -383,7 +383,7 @@ export const QuestionsView: React.FC<QuestionsViewProps> = ({
   }, [sprintId]);
 
   useEffect(() => {
-    if (typeof userFilter === 'number' && !users.some((u) => u.id === userFilter)) {
+    if (users.length > 0 && typeof userFilter === 'number' && !users.some((u) => u.id === userFilter)) {
       onChangeUserFilter('me');
     }
   }, [users, userFilter, onChangeUserFilter]);

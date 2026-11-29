@@ -8,7 +8,9 @@ import {
   QuestionDecisionFilter,
   QuestionFacets,
   QuestionSortKey,
+  User,
 } from '../types';
+import { AssigneeFilter, getUserPreferences, saveUserPreferences } from '../utils/cookies';
 import {
   buildQuestionQueryParams,
   QuestionQueryCriteria,
@@ -52,23 +54,101 @@ function mergeUniqueQuestions(existing: Question[], incoming: Question[]): Quest
 
 interface UsePaginatedQuestionsOptions {
   sprintId: number | null;
+  currentUser: User | null;
   enabled: boolean;
   onError?: (msg: string) => void;
 }
 
 export function usePaginatedQuestions({
   sprintId,
+  currentUser,
   enabled,
   onError,
 }: UsePaginatedQuestionsOptions) {
-  const [userFilter, setUserFilter] = useState<'me' | 'all' | number>('me');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-  const [decisionStatus, setDecisionStatus] = useState<QuestionDecisionFilter>('all');
-  const [hasAnswers, setHasAnswers] = useState<QuestionAnswersFilter>('all');
-  const [answeredByMe, setAnsweredByMe] = useState<boolean | null>(null);
-  const [sortBy, setSortBy] = useState<QuestionSortKey>('created_at');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const userId = currentUser?.id ?? null;
+  const loadedUserIdRef = useRef<number | null>(userId);
+  const initialPrefs = userId ? getUserPreferences(userId) : {};
+
+  const [userFilter, setUserFilterState] = useState<AssigneeFilter>(
+    initialPrefs.questionUserFilter ?? 'me'
+  );
+  const [searchQuery, setSearchQueryState] = useState<string>(
+    initialPrefs.questionSearchQuery ?? ''
+  );
+  const [debouncedSearch, setDebouncedSearch] = useState<string>(
+    initialPrefs.questionSearchQuery ?? ''
+  );
+  const [decisionStatus, setDecisionStatusState] = useState<QuestionDecisionFilter>(
+    initialPrefs.questionDecisionStatus ?? 'all'
+  );
+  const [hasAnswers, setHasAnswersState] = useState<QuestionAnswersFilter>(
+    initialPrefs.questionHasAnswers ?? 'all'
+  );
+  const [answeredByMe, setAnsweredByMeState] = useState<boolean | null>(
+    initialPrefs.questionAnsweredByMe ?? null
+  );
+  const [sortBy, setSortByState] = useState<QuestionSortKey>(
+    initialPrefs.questionSortBy ?? 'created_at'
+  );
+  const [sortDir, setSortDirState] = useState<'asc' | 'desc'>(
+    initialPrefs.questionSortDir ?? 'asc'
+  );
+
+  // Recharger les préférences uniquement si l'utilisateur connecté change réellement
+  useEffect(() => {
+    if (!userId || loadedUserIdRef.current === userId) return;
+    loadedUserIdRef.current = userId;
+    const prefs = getUserPreferences(userId);
+    const savedSearch = prefs.questionSearchQuery ?? '';
+    setUserFilterState(prefs.questionUserFilter ?? 'me');
+    setSearchQueryState(savedSearch);
+    setDebouncedSearch(savedSearch);
+    setDecisionStatusState(prefs.questionDecisionStatus ?? 'all');
+    setHasAnswersState(prefs.questionHasAnswers ?? 'all');
+    setAnsweredByMeState(prefs.questionAnsweredByMe ?? null);
+    setSortByState(prefs.questionSortBy ?? 'created_at');
+    setSortDirState(prefs.questionSortDir ?? 'asc');
+  }, [userId]);
+
+  const setUserFilter = useCallback(
+    (next: AssigneeFilter) => {
+      setUserFilterState(next);
+      if (userId) saveUserPreferences(userId, { questionUserFilter: next });
+    },
+    [userId]
+  );
+
+  const setSearchQuery = useCallback(
+    (next: string) => {
+      setSearchQueryState(next);
+      if (userId) saveUserPreferences(userId, { questionSearchQuery: next });
+    },
+    [userId]
+  );
+
+  const setDecisionStatus = useCallback(
+    (next: QuestionDecisionFilter) => {
+      setDecisionStatusState(next);
+      if (userId) saveUserPreferences(userId, { questionDecisionStatus: next });
+    },
+    [userId]
+  );
+
+  const setHasAnswers = useCallback(
+    (next: QuestionAnswersFilter) => {
+      setHasAnswersState(next);
+      if (userId) saveUserPreferences(userId, { questionHasAnswers: next });
+    },
+    [userId]
+  );
+
+  const setAnsweredByMe = useCallback(
+    (next: boolean | null) => {
+      setAnsweredByMeState(next);
+      if (userId) saveUserPreferences(userId, { questionAnsweredByMe: next });
+    },
+    [userId]
+  );
 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>(EMPTY_PAGINATION);
@@ -306,27 +386,45 @@ export function usePaginatedQuestions({
 
   const handleSelectSort = useCallback(
     (nextKey: QuestionSortKey) => {
+      let nextDir: 'asc' | 'desc' = nextKey === 'answers_count' ? 'desc' : 'asc';
       if (sortBy === nextKey) {
-        setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-      } else {
-        setSortBy(nextKey);
-        setSortDir(nextKey === 'answers_count' ? 'desc' : 'asc');
+        nextDir = sortDir === 'asc' ? 'desc' : 'asc';
+      }
+      setSortByState(nextKey);
+      setSortDirState(nextDir);
+      if (userId) {
+        saveUserPreferences(userId, {
+          questionSortBy: nextKey,
+          questionSortDir: nextDir,
+        });
       }
     },
-    [sortBy]
+    [sortBy, sortDir, userId]
   );
 
   const handleToggleSortDir = useCallback(() => {
-    setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-  }, []);
+    const nextDir: 'asc' | 'desc' = sortDir === 'asc' ? 'desc' : 'asc';
+    setSortDirState(nextDir);
+    if (userId) {
+      saveUserPreferences(userId, { questionSortDir: nextDir });
+    }
+  }, [sortDir, userId]);
 
   const resetFilters = useCallback(() => {
-    setSearchQuery('');
+    setSearchQueryState('');
     setDebouncedSearch('');
-    setDecisionStatus('all');
-    setHasAnswers('all');
-    setAnsweredByMe(null);
-  }, []);
+    setDecisionStatusState('all');
+    setHasAnswersState('all');
+    setAnsweredByMeState(null);
+    if (userId) {
+      saveUserPreferences(userId, {
+        questionSearchQuery: '',
+        questionDecisionStatus: 'all',
+        questionHasAnswers: 'all',
+        questionAnsweredByMe: null,
+      });
+    }
+  }, [userId]);
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
@@ -374,10 +472,15 @@ export function usePaginatedQuestions({
       isLoading,
       isLoadingMore,
       userFilter,
+      setUserFilter,
       searchQuery,
+      setSearchQuery,
       decisionStatus,
+      setDecisionStatus,
       hasAnswers,
+      setHasAnswers,
       answeredByMe,
+      setAnsweredByMe,
       sortBy,
       sortDir,
       handleSelectSort,

@@ -1,4 +1,11 @@
-import { TaskDueStateFilter, TaskPriority, TaskStatus } from '../types';
+import {
+  QuestionAnswersFilter,
+  QuestionDecisionFilter,
+  QuestionSortKey,
+  TaskDueStateFilter,
+  TaskPriority,
+  TaskStatus,
+} from '../types';
 
 export type AssigneeFilter = 'all' | 'me' | number;
 export type TaskViewMode = 'kanban' | 'property' | 'list';
@@ -50,6 +57,13 @@ export interface UserUiPreferences {
   taskBoardSortBy: TaskBoardSortKey;
   taskBoardSortDir: TaskListSortDir;
   taskListVisibleColumns: TaskListColumnId[];
+  questionUserFilter: AssigneeFilter;
+  questionSearchQuery: string;
+  questionDecisionStatus: QuestionDecisionFilter;
+  questionHasAnswers: QuestionAnswersFilter;
+  questionAnsweredByMe: boolean | null;
+  questionSortBy: QuestionSortKey;
+  questionSortDir: TaskListSortDir;
 }
 
 const LAST_USER_ID_KEY = 'kanban_last_user_id';
@@ -90,6 +104,20 @@ const VALID_LIST_COLUMNS = new Set<TaskListColumnId>([
   'due_date',
   'subtasks',
   'created_at',
+]);
+const VALID_QUESTION_DECISION_STATUS = new Set<QuestionDecisionFilter>(['all', 'decided', 'undecided']);
+const VALID_QUESTION_HAS_ANSWERS = new Set<QuestionAnswersFilter>([
+  'all',
+  'with_answers',
+  'without_answers',
+]);
+const VALID_QUESTION_SORTS = new Set<QuestionSortKey>([
+  'created_at',
+  'alpha',
+  'decision_status',
+  'answers_count',
+  'user',
+  'id',
 ]);
 
 export function sanitizeTaskListColumns(cols: unknown): TaskListColumnId[] {
@@ -220,6 +248,52 @@ function parsePreferencesRaw(raw: string | null): Partial<UserUiPreferences> {
 
     if (Array.isArray(parsed.taskListVisibleColumns)) {
       prefs.taskListVisibleColumns = sanitizeTaskListColumns(parsed.taskListVisibleColumns);
+    }
+
+    if (
+      parsed.questionUserFilter === 'all' ||
+      parsed.questionUserFilter === 'me' ||
+      (typeof parsed.questionUserFilter === 'number' &&
+        Number.isInteger(parsed.questionUserFilter) &&
+        parsed.questionUserFilter > 0)
+    ) {
+      prefs.questionUserFilter = parsed.questionUserFilter;
+    }
+
+    if (typeof parsed.questionSearchQuery === 'string') {
+      prefs.questionSearchQuery = parsed.questionSearchQuery;
+    }
+
+    if (
+      typeof parsed.questionDecisionStatus === 'string' &&
+      VALID_QUESTION_DECISION_STATUS.has(parsed.questionDecisionStatus as QuestionDecisionFilter)
+    ) {
+      prefs.questionDecisionStatus = parsed.questionDecisionStatus as QuestionDecisionFilter;
+    }
+
+    if (
+      typeof parsed.questionHasAnswers === 'string' &&
+      VALID_QUESTION_HAS_ANSWERS.has(parsed.questionHasAnswers as QuestionAnswersFilter)
+    ) {
+      prefs.questionHasAnswers = parsed.questionHasAnswers as QuestionAnswersFilter;
+    }
+
+    if (parsed.questionAnsweredByMe === null || typeof parsed.questionAnsweredByMe === 'boolean') {
+      prefs.questionAnsweredByMe = parsed.questionAnsweredByMe;
+    }
+
+    if (
+      typeof parsed.questionSortBy === 'string' &&
+      VALID_QUESTION_SORTS.has(parsed.questionSortBy as QuestionSortKey)
+    ) {
+      prefs.questionSortBy = parsed.questionSortBy as QuestionSortKey;
+    }
+
+    if (
+      typeof parsed.questionSortDir === 'string' &&
+      VALID_LIST_SORT_DIRS.has(parsed.questionSortDir as TaskListSortDir)
+    ) {
+      prefs.questionSortDir = parsed.questionSortDir as TaskListSortDir;
     }
 
     return prefs;

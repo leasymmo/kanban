@@ -199,9 +199,34 @@ export function buildSprintDetailsRequestParams(userId: number | null, sprintId?
 
   return {
     ...base,
-    q_user_id: 'me',
-    q_sort_by: 'created_at',
-    q_sort_direction: 'asc',
-    q_limit: isCompactViewport() ? 12 : 20,
+    ...buildBootstrapQuestionParams(userId),
   };
+}
+
+export function buildQuestionCriteriaFromPrefs(
+  userId: number | null,
+  sprintId: number
+): QuestionQueryCriteria {
+  const prefs = userId ? getUserPreferences(userId) : {};
+  return {
+    sprintId,
+    userFilter: prefs.questionUserFilter ?? 'me',
+    search: prefs.questionSearchQuery ?? '',
+    decisionStatus: prefs.questionDecisionStatus ?? 'all',
+    hasAnswers: prefs.questionHasAnswers ?? 'all',
+    answeredByMe: prefs.questionAnsweredByMe ?? null,
+    sortBy: prefs.questionSortBy ?? 'created_at',
+    sortDir: prefs.questionSortDir ?? 'asc',
+  };
+}
+
+function buildBootstrapQuestionParams(userId: number | null): QueryParamsInput {
+  const qCrit = buildQuestionCriteriaFromPrefs(userId, 0);
+  const qRaw = buildQuestionQueryParams(qCrit);
+  const prefixed: QueryParamsInput = {};
+  for (const [key, value] of Object.entries(qRaw)) {
+    if (key === 'sprint_id' || key === 'include_facets') continue;
+    prefixed[`q_${key}`] = value;
+  }
+  return prefixed;
 }
