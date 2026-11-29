@@ -162,7 +162,9 @@ export function useVoiceAssistant({
   const speechTranscriptRef = useRef('');
   const speechUnsupportedRef = useRef(false);
   const preferAudioNextTapRef = useRef(false);
-  const iosSpeechConsumedRef = useRef(false);
+  const iosSpeechUsedRef = useRef(false);
+  const iosSpeechRetryFailedRef = useRef(false);
+  const speechSessionWasPrimedRef = useRef(false);
   const firefoxModelReadyRef = useRef<boolean | null>(null);
   const speechStoppingRef = useRef(false);
   const speechStartedRef = useRef(false);
@@ -206,7 +208,7 @@ export function useVoiceAssistant({
     setSpeechBlocked(
       speechUnsupportedRef.current ||
         preferAudioNextTapRef.current ||
-        (isIOSWebKit() && iosSpeechConsumedRef.current) ||
+        (isIOSWebKit() && iosSpeechRetryFailedRef.current) ||
         (isFirefoxDesktop() && firefoxModelReadyRef.current === false)
     );
   }, []);
@@ -218,12 +220,18 @@ export function useVoiceAssistant({
       firefoxModelReadyRef.current = null;
       return;
     }
+    const prevReady = firefoxModelReadyRef.current;
     try {
       const status = await SpeechCtor.available({
         langs: ['fr-FR'],
         processLocally: true,
       });
-      firefoxModelReadyRef.current = status === 'available' || status === true;
+      const isReady = status === 'available' || status === true;
+      firefoxModelReadyRef.current = isReady;
+      // Si le modèle local vient de finir son téléchargement, réautoriser SpeechRecognition
+      if (isReady && prevReady === false) {
+        speechUnsupportedRef.current = false;
+      }
     } catch {
       firefoxModelReadyRef.current = false;
     }
@@ -292,6 +300,7 @@ export function useVoiceAssistant({
     speechStartedRef.current = false;
     speechAudioSignalRef.current = false;
     speechLastErrorRef.current = '';
+    speechSessionWasPrimedRef.current = false;
     if (rec) {
       detachSpeechHandlers(rec);
       try {
@@ -541,8 +550,12 @@ export function useVoiceAssistant({
         resetToIdle();
         if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
           if (fromSpeechFallback) {
-            // Sur Safari iOS, un fallback asynchrone perd le geste utilisateur : basculer en audio pour l'appui suivant uniquement
-            preferAudioNextTapRef.current = true;
+            // Un fallback asynchrone hors geste utilisateur perd l'activation : armer le mode audio au prochain appui (ou session Firefox)
+            if (isFirefoxDesktop()) {
+              speechUnsupportedRef.current = true;
+            } else {
+              preferAudioNextTapRef.current = true;
+            }
             syncSpeechFallbackIndicator();
             onInfoRef.current?.(
               'Mode audio prêt — appuyez de nouveau sur le micro pour enregistrer.'
@@ -582,6 +595,7 @@ export function useVoiceAssistant({
       const elapsedMs = Date.now() - startedAtRef.current;
       const hadAudioSignal = speechAudioSignalRef.current;
       const lastError = speechLastErrorRef.current;
+      const wasPrimedSession = speechSessionWasPrimedRef.current;
       const source = activeSourceRef.current;
       const rec = speechRecRef.current;
       speechRecRef.current = null;
@@ -590,11 +604,13 @@ export function useVoiceAssistant({
       speechStartedRef.current = false;
       speechAudioSignalRef.current = false;
       speechLastErrorRef.current = '';
+      speechSessionWasPrimedRef.current = false;
 
       if (rec) {
         detachSpeechHandlers(rec);
         try {
-          if (forcedByTimeout || isIOSWebKit()) {
+          // Appeler abort() uniquement en cas de timeout forcé pour ne pas perturber la session WebKit suivante
+          if (forcedByTimeout) {
             rec.abort();
           }
         } catch {
@@ -628,6 +644,9 @@ export function useVoiceAssistant({
           elapsedMs >= 700 && (isIOSWebKit() || !hadAudioSignal || lastError !== '');
 
         if (shouldSwitchToAudio) {
+          if (isIOSWebKit() && wasPrimedSession) {
+            iosSpeechRetryFailedRef.current = true;
+          }
           preferAudioNextTapRef.current = true;
           syncSpeechFallbackIndicator();
           onInfoRef.current?.(
@@ -778,8 +797,8 @@ export function useVoiceAssistant({
 
       const iosDevice = isIOSWebKit();
       const firefoxDesktop = isFirefoxDesktop();
-      // Sur iOS WebKit (Safari, PWA, Firefox iOS), la 2e session SpeechRecognition échoue tant que la page n'est pas rechargée
-      const iosSecondSessionBlocked = iosDevice && iosSpeechConsumedRef.current;
+      // Sur iOS WebKit, la 2e session tente d'abord SpeechRecognition avec préchauffage getUserMedia ; si cela échoue, bascule audio
+      const iosRetryBlocked = iosDevice && iosSpeechRetryFailedRef.current;
       // Sur Firefox Desktop, n'utiliser SpeechRecognition que si le modèle local fr-FR est réellement prêt
       const firefoxModelBlocked = firefoxDesktop && firefoxModelReadyRef.current === false;
 
@@ -791,17 +810,52 @@ export function useVoiceAssistant({
       const SpeechCtor =
         !speechUnsupportedRef.current &&
         !preferAudioThisTap &&
-        !iosSecondSessionBlocked &&
+        !iosRetryBlocked &&
         !firefoxModelBlocked
           ? getSpeechRecognitionCtor()
           : null;
       const inSpeechCooldown = Date.now() < speechCooldownUntilRef.current;
 
       if (SpeechCtor && !inSpeechCooldown) {
+        let primedThisAttempt = false;
+
+        // Sur iOS Safari/PWA/Firefox iOS, réouvrir puis fermer getUserMedia déverrouille AVAudioSession pour la 2e dictée SpeechRecognition
+        if (
+          iosDevice &&
+          iosSpeechUsedRef.current &&
+          typeof navigator !== 'undefined' &&
+          navigator.mediaDevices &&
+          typeof navigator.mediaDevices.getUserMedia === 'function'
+        ) {
+          isStartingRef.current = true;
+          cancelPendingRef.current = false;
+          stopAfterStartRef.current = false;
+          activeSourceRef.current = source;
+          activeKeyHeldRef.current = source === 'key';
+          primedThisAttempt = true;
+
+          try {
+            const primeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            primeStream.getTracks().forEach((track) => track.stop());
+          } catch {
+            // Si le préchauffage échoue, tenter tout de même SpeechRecognition / repli MediaRecorder
+          }
+
+          isStartingRef.current = false;
+          if (cancelPendingRef.current) {
+            resetToIdle();
+            return;
+          }
+          if (stopAfterStartRef.current) {
+            resetToIdle();
+            onInfoRef.current?.('Appuyez sur le micro, parlez puis appuyez sur Analyser.');
+            return;
+          }
+        }
+
         try {
           const rec = new SpeechCtor();
           rec.lang = 'fr-FR';
-          // Sur iOS Safari 17/18+, continuous=true provoque fréquemment le blocage de la 2e dictée
           rec.continuous = !iosDevice;
           rec.interimResults = true;
           rec.maxAlternatives = 1;
@@ -816,6 +870,7 @@ export function useVoiceAssistant({
           speechStartedRef.current = false;
           speechAudioSignalRef.current = false;
           speechLastErrorRef.current = '';
+          speechSessionWasPrimedRef.current = primedThisAttempt;
           activeSourceRef.current = source;
           discardOnStopRef.current = false;
           activeKeyHeldRef.current = source === 'key';
@@ -836,8 +891,11 @@ export function useVoiceAssistant({
           const switchToAudioFallback = (permanentUnsupported: boolean) => {
             if (permanentUnsupported) {
               speechUnsupportedRef.current = true;
-              syncSpeechFallbackIndicator();
             }
+            if (iosDevice && primedThisAttempt) {
+              iosSpeechRetryFailedRef.current = true;
+            }
+            syncSpeechFallbackIndicator();
             speechShouldFallbackToAudioRef.current = true;
             teardownSpeech();
             stopTimer();
@@ -886,6 +944,11 @@ export function useVoiceAssistant({
               return;
             }
             if (errType === 'not-allowed' || errType === 'permission-denied') {
+              if (primedThisAttempt) {
+                // getUserMedia vient déjà de confirmer la permission : la perte de geste après await déclenche un repli audio
+                switchToAudioFallback(false);
+                return;
+              }
               teardownSpeech();
               resetToIdle();
               onErrorRef.current(
@@ -908,7 +971,9 @@ export function useVoiceAssistant({
                 !speechStoppingRef.current
               ) {
                 const isPermanent =
-                  errType === 'service-not-allowed' || errType === 'language-not-supported';
+                  firefoxDesktop ||
+                  errType === 'service-not-allowed' ||
+                  errType === 'language-not-supported';
                 switchToAudioFallback(isPermanent);
               }
             }
@@ -931,16 +996,15 @@ export function useVoiceAssistant({
                 speechStoppingRef.current = true;
                 finalizeSpeechStop(false);
               } else {
-                switchToAudioFallback(false);
+                switchToAudioFallback(firefoxDesktop);
               }
             }
           };
 
-          // Lancement strictement synchrone dans le geste utilisateur (aucun await préalable)
+          // Lancement synchrone sur le 1er essai (et immédiat après déverrouillage AVAudioSession sur iOS 2e+)
           rec.start();
           if (iosDevice) {
-            iosSpeechConsumedRef.current = true;
-            syncSpeechFallbackIndicator();
+            iosSpeechUsedRef.current = true;
           }
           startTimerLoop(() => stopRecordingAndSend());
 
@@ -953,12 +1017,17 @@ export function useVoiceAssistant({
               !speechStartedRef.current &&
               speechTranscriptRef.current.trim() === ''
             ) {
-              switchToAudioFallback(false);
+              switchToAudioFallback(firefoxDesktop);
             }
           }, SPEECH_STARTUP_WATCHDOG_MS);
           return;
         } catch {
-          speechUnsupportedRef.current = true;
+          if (firefoxDesktop) {
+            speechUnsupportedRef.current = true;
+          }
+          if (iosDevice && primedThisAttempt) {
+            iosSpeechRetryFailedRef.current = true;
+          }
           syncSpeechFallbackIndicator();
           teardownSpeech();
         }
