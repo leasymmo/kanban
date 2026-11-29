@@ -10,7 +10,7 @@ const MIN_KEY_RECORDING_MS = 300;
 const MIN_BUTTON_RECORDING_MS = 120;
 const AUDIO_BITRATE_BPS = 24_000;
 const SPEECH_REOPEN_COOLDOWN_MS = 220;
-const SPEECH_STARTUP_WATCHDOG_MS = 1_600;
+const SPEECH_STARTUP_WATCHDOG_MS = 3_500;
 const RECORDER_STOP_FAILSAFE_MS = 1_500;
 
 interface SpeechRecognitionAlternativeLike {
@@ -65,15 +65,6 @@ function isIOSWebKit(): boolean {
   return (
     /iPad|iPhone|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
-  );
-}
-
-function isStandaloneIOSPWA(): boolean {
-  if (!isIOSWebKit() || typeof window === 'undefined') return false;
-  const nav = window.navigator as Navigator & { standalone?: boolean };
-  return (
-    nav.standalone === true ||
-    window.matchMedia?.('(display-mode: standalone)')?.matches === true
   );
 }
 
@@ -158,7 +149,8 @@ export function useVoiceAssistant({
 
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const speechTranscriptRef = useRef('');
-  const speechBlockedRef = useRef(false);
+  const speechUnsupportedRef = useRef(false);
+  const preferAudioNextTapRef = useRef(false);
   const speechStoppingRef = useRef(false);
   const speechStartedRef = useRef(false);
   const speechAudioSignalRef = useRef(false);
@@ -197,9 +189,8 @@ export function useVoiceAssistant({
     setVoiceState(next);
   }, []);
 
-  const latchSpeechBlocked = useCallback((blocked: boolean) => {
-    speechBlockedRef.current = blocked;
-    setSpeechBlocked(blocked);
+  const syncSpeechFallbackIndicator = useCallback(() => {
+    setSpeechBlocked(speechUnsupportedRef.current || preferAudioNextTapRef.current);
   }, []);
 
   const stopTimer = useCallback(() => {
@@ -503,9 +494,11 @@ export function useVoiceAssistant({
         resetToIdle();
         if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
           if (fromSpeechFallback) {
-            latchSpeechBlocked(true);
+            // Sur Safari iOS, un fallback asynchrone perd le geste utilisateur : basculer en audio pour l'appui suivant uniquement
+            preferAudioNextTapRef.current = true;
+            syncSpeechFallbackIndicator();
             onInfoRef.current?.(
-              'Mode audio activé — appuyez de nouveau sur le micro pour enregistrer.'
+              'Mode audio prêt — appuyez de nouveau sur le micro pour enregistrer.'
             );
           } else {
             onErrorRef.current(
@@ -523,13 +516,13 @@ export function useVoiceAssistant({
     },
     [
       clearRecorderStopFallback,
-      latchSpeechBlocked,
       releaseStream,
       resetToIdle,
       startTimerLoop,
       stopRecorderSafely,
       stopTimer,
       submitAudioBlob,
+      syncSpeechFallbackIndicator,
       updateVoiceState,
     ]
   );
@@ -579,9 +572,10 @@ export function useVoiceAssistant({
           elapsedMs >= 700 && (isIOSWebKit() || !hadAudioSignal || lastError !== '');
 
         if (shouldSwitchToAudio) {
-          latchSpeechBlocked(true);
+          preferAudioNextTapRef.current = true;
+          syncSpeechFallbackIndicator();
           onInfoRef.current?.(
-            'Dictée en direct inactive — mode audio activé, appuyez sur le micro pour enregistrer.'
+            'Dictée en direct muette — appuyez sur le micro pour enregistrer en audio.'
           );
           return;
         }
@@ -601,10 +595,10 @@ export function useVoiceAssistant({
     [
       clearSpeechTimers,
       detachSpeechHandlers,
-      latchSpeechBlocked,
       resetToIdle,
       sendDraftRequest,
       stopTimer,
+      syncSpeechFallbackIndicator,
     ]
   );
 
@@ -723,8 +717,14 @@ export function useVoiceAssistant({
         return;
       }
 
+      const preferAudioThisTap = preferAudioNextTapRef.current;
+      preferAudioNextTapRef.current = false;
+      syncSpeechFallbackIndicator();
+
       const SpeechCtor =
-        !speechBlockedRef.current && !isStandaloneIOSPWA() ? getSpeechRecognitionCtor() : null;
+        !speechUnsupportedRef.current && !preferAudioThisTap
+          ? getSpeechRecognitionCtor()
+          : null;
       const inSpeechCooldown = Date.now() < speechCooldownUntilRef.current;
 
       if (SpeechCtor && !inSpeechCooldown) {
@@ -761,9 +761,10 @@ export function useVoiceAssistant({
             }
           };
 
-          const switchToAudioFallback = (latchBlocked: boolean) => {
-            if (latchBlocked) {
-              latchSpeechBlocked(true);
+          const switchToAudioFallback = (permanentUnsupported: boolean) => {
+            if (permanentUnsupported) {
+              speechUnsupportedRef.current = true;
+              syncSpeechFallbackIndicator();
             }
             speechShouldFallbackToAudioRef.current = true;
             teardownSpeech();
@@ -834,14 +835,9 @@ export function useVoiceAssistant({
                 voiceStateRef.current === 'recording' &&
                 !speechStoppingRef.current
               ) {
-                const shouldLatch =
-                  errType === 'network' ||
-                  errType === 'service-not-allowed' ||
-                  errType === 'language-not-supported' ||
-                  errType === 'audio-capture' ||
-                  iosDevice ||
-                  !speechAudioSignalRef.current;
-                switchToAudioFallback(shouldLatch);
+                const isPermanent =
+                  errType === 'service-not-allowed' || errType === 'language-not-supported';
+                switchToAudioFallback(isPermanent);
               }
             }
           };
@@ -863,7 +859,7 @@ export function useVoiceAssistant({
                 speechStoppingRef.current = true;
                 finalizeSpeechStop(false);
               } else {
-                switchToAudioFallback(true);
+                switchToAudioFallback(false);
               }
             }
           };
@@ -881,12 +877,13 @@ export function useVoiceAssistant({
               !speechStartedRef.current &&
               speechTranscriptRef.current.trim() === ''
             ) {
-              switchToAudioFallback(true);
+              switchToAudioFallback(false);
             }
           }, SPEECH_STARTUP_WATCHDOG_MS);
           return;
         } catch {
-          latchSpeechBlocked(true);
+          speechUnsupportedRef.current = true;
+          syncSpeechFallbackIndicator();
           teardownSpeech();
         }
       }
@@ -897,12 +894,12 @@ export function useVoiceAssistant({
       aiAvailable,
       enabled,
       finalizeSpeechStop,
-      latchSpeechBlocked,
       resetToIdle,
       startMediaRecorder,
       startTimerLoop,
       stopRecordingAndSend,
       stopTimer,
+      syncSpeechFallbackIndicator,
       teardownSpeech,
       updateVoiceState,
     ]
