@@ -764,6 +764,8 @@ async function runIOSSafariE2E(chromePath) {
     await cdp.send('Runtime.evaluate', {
       expression: `(() => {
         window.__iosGumCalls = 0;
+        window.__iosSpeechCalls = 0;
+        window.__iosTimeslice = null;
         window.navigator.mediaDevices = window.navigator.mediaDevices || {};
         window.navigator.mediaDevices.getUserMedia = async () => {
           window.__iosGumCalls += 1;
@@ -771,11 +773,12 @@ async function runIOSSafariE2E(chromePath) {
         };
         window.MediaRecorder = class {
           constructor() { this.state = 'inactive'; this.mimeType = 'audio/mp4'; this.ondataavailable = null; this.onstop = null; }
-          start() { this.state = 'recording'; }
-          requestData() {
-            // Sur iOS, simuler le vidage de la piste : vide seulement si aucune réinitialisation n'a eu lieu (<=1 appel)
-            const size = window.__iosGumCalls >= 2 ? 512 : 0;
-            this.ondataavailable?.({ data: new Blob([new Uint8Array(size)], { type: 'audio/mp4' }) });
+          start(ts) {
+            window.__iosTimeslice = ts ?? null;
+            this.state = 'recording';
+            setTimeout(() => {
+              this.ondataavailable?.({ data: new Blob([new Uint8Array(512)], { type: 'audio/mp4' }) });
+            }, 60);
           }
           stop() {
             this.state = 'inactive';
@@ -787,14 +790,9 @@ async function runIOSSafariE2E(chromePath) {
         window.SpeechRecognition = undefined;
         window.webkitSpeechRecognition = class {
           constructor() { this.lang = 'fr-FR'; this.continuous = false; this.interimResults = true; }
-          start() {
-            setTimeout(() => {
-              this.onstart?.();
-              this.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'Créer une tâche de test' } }] });
-            }, 50);
-          }
-          stop() { setTimeout(() => this.onend?.(), 40); }
-          abort() { setTimeout(() => this.onend?.(), 10); }
+          start() { window.__iosSpeechCalls += 1; }
+          stop() {}
+          abort() {}
         };
       })()`,
     });
@@ -807,35 +805,31 @@ async function runIOSSafariE2E(chromePath) {
       await new Promise((r) => setTimeout(r, 300));
     };
 
-    // Essai 1 iOS : SpeechRecognition fonctionne et envoie sans audio
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
-    await new Promise((r) => setTimeout(r, 350));
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
-    await new Promise((r) => setTimeout(r, 1000));
-    await closeModal();
+    // Enregistrements #1, #2 et #3 consécutifs sur iPhone : MediaRecorder 250 ms sans corruption AVAudioSession
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+      await new Promise((r) => setTimeout(r, 450));
+      await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+      await new Promise((r) => setTimeout(r, 1000));
+      if (attempt < 3) await closeModal();
+    }
 
-    // Essai 2 iOS : recyclage automatique getUserMedia (2 appels sur cet essai) + MediaRecorder audio/mp4 dès la 1re tentative
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
-    await new Promise((r) => setTimeout(r, 600));
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
-    await new Promise((r) => setTimeout(r, 1000));
-    await closeModal();
-
-    // Essai 3 iOS : getUserMedia direct (1 seul appel sur cet essai) + audio
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
-    await new Promise((r) => setTimeout(r, 450));
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
-    await new Promise((r) => setTimeout(r, 1000));
-
-    const gumCalls = (await cdp.send('Runtime.evaluate', { expression: `window.__iosGumCalls`, returnByValue: true })).result.value;
-    assert.equal(gumCalls, 3, `Recyclage micro iOS attendu (2 appels essai #2 + 1 essai #3 = 3), reçu ${gumCalls}`);
+    const iosMetrics = JSON.parse(
+      (
+        await cdp.send('Runtime.evaluate', {
+          expression: `JSON.stringify({ gum: window.__iosGumCalls, speech: window.__iosSpeechCalls, ts: window.__iosTimeslice })`,
+          returnByValue: true,
+        })
+      ).result.value
+    );
+    assert.equal(iosMetrics.speech, 0, 'webkitSpeechRecognition ne doit pas être invoqué sur iOS (#317741)');
+    assert.equal(iosMetrics.gum, 3, `Attendu 3 captures micro directes iOS, reçu ${iosMetrics.gum}`);
+    assert.equal(iosMetrics.ts, 250, `Timeslice attendu à 250 ms sur iOS, reçu ${iosMetrics.ts}`);
     assert.equal(ctrl.voiceRequests.length, 3, `Attendu 3 requêtes voice-draft iOS, reçu ${ctrl.voiceRequests.length}`);
-    assert.equal(ctrl.voiceRequests[0].hasAudio, false, 'iOS Essai #1 devait utiliser SpeechRecognition sans audio');
-    assert.equal(ctrl.voiceRequests[1].hasAudio, true, 'iOS Essai #2 devait envoyer l’audio sans erreur 0 octet');
-    assert.equal(ctrl.voiceRequests[2].hasAudio, true, 'iOS Essai #3 devait continuer en audio sans coupure');
+    assert(ctrl.voiceRequests.every((r) => r.hasAudio === true), 'Tous les essais iOS doivent envoyer l’audio sans erreur');
     assert.equal(errors.length, 0, `Exceptions iOS JS : ${errors.join(' | ')}`);
     assert.equal(consoleErrors.length, 0, `Erreurs console iOS : ${consoleErrors.join(' | ')}`);
-    console.log('✅ iOS Safari E2E OK (1er SpeechRecognition + recyclage AVAudioSession 2e MediaRecorder + 3e)');
+    console.log('✅ iOS Safari E2E OK (3 enregistrements consécutifs fiables via MediaRecorder 250 ms)');
   } finally {
     cdp.close();
     proc.kill('SIGKILL');
