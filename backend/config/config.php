@@ -54,5 +54,10 @@ return [
         'password' => getenv('FTP_PASS') ?: '',
         'base_path' => getenv('FTP_BASE_PATH') ?: '/kanban/uploads/avatars',
         'ssl' => filter_var(getenv('FTP_SSL') ?: '1', FILTER_VALIDATE_BOOLEAN),
+    ],
+    'ai' => [
+        'gemini_api_key' => getenv('GEMINI_API_KEY') ?: '',
+        'gemini_embedding_model' => getenv('GEMINI_EMBEDDING_MODEL') ?: 'gemini-embedding-001',
+        'embedding_dimensions' => (int)(getenv('GEMINI_EMBEDDING_DIMENSIONS') ?: 768),
     ]
 ];

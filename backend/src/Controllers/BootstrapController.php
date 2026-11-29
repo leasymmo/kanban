@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Auth;
+use App\Config;
 use App\Database;
 use App\Response;
 use App\Pagination\PaginationException;
@@ -56,6 +57,7 @@ class BootstrapController {
             'properties' => $properties,
             'sprints' => $sprints,
             'sprint_details' => $sprintDetails,
+            'ai_similarity_available' => Config::isGeminiAvailable(),
         ]);
     }
 }

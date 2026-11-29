@@ -54,6 +54,7 @@ interface QuestionsViewProps {
   onUpdateAnswer?: (answerId: number, content: string) => Promise<void>;
   onDeleteAnswer?: (answerId: number) => Promise<void>;
   isReadOnly: boolean;
+  aiSimilarityAvailable?: boolean;
 }
 
 interface QuestionCardProps {
@@ -360,7 +361,8 @@ export const QuestionsView: React.FC<QuestionsViewProps> = ({
   onAddAnswer,
   onUpdateAnswer,
   onDeleteAnswer,
-  isReadOnly
+  isReadOnly,
+  aiSimilarityAvailable = false,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
@@ -561,6 +563,7 @@ export const QuestionsView: React.FC<QuestionsViewProps> = ({
         currentUser={currentUser}
         editingQuestion={editingQuestion}
         initialUserId={presetUserId}
+        aiSimilarityAvailable={aiSimilarityAvailable}
         onAddQuestion={onAddQuestion}
         onUpdateQuestion={onUpdateQuestion}
       />

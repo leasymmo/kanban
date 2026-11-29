@@ -104,6 +104,7 @@ $router->add('DELETE', '/api/subtasks/{id}', [TaskController::class, 'deleteSubt
 
 // --- Questions ---
 $router->add('GET', '/api/questions', [QuestionController::class, 'list']);
+$router->add('POST', '/api/questions/similar', [QuestionController::class, 'findSimilar']);
 $router->add('POST', '/api/questions', [QuestionController::class, 'create']);
 $router->add('PUT', '/api/questions/{id}', [QuestionController::class, 'update']);
 $router->add('PATCH', '/api/questions/{id}', [QuestionController::class, 'update']);

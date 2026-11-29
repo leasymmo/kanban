@@ -145,6 +145,8 @@ CREATE TABLE `questions` (
   `title` VARCHAR(255) NOT NULL,
   `details` TEXT NULL,
   `final_answer` TEXT NULL DEFAULT NULL,
+  `embedding` MEDIUMBLOB NULL DEFAULT NULL,
+  `embedding_model` VARCHAR(64) NULL DEFAULT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX `idx_questions_sprint_user` (`sprint_id`, `user_id`, `id`),
   INDEX `idx_questions_sprint_created_id` (`sprint_id`, `created_at`, `id`),

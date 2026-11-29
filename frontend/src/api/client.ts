@@ -7,6 +7,8 @@ import {
   Property,
   TasksApiResponse,
   PaginatedQuestionsResponse,
+  QuestionSimilarityMode,
+  SimilarQuestionsResponse,
   SprintDetailsPayload,
   SprintMeetingSummary,
 } from '../types';
@@ -137,6 +139,7 @@ export const api = {
       properties?: Property[];
       sprints?: Sprint[];
       sprint_details?: SprintDetailsPayload | null;
+      ai_similarity_available?: boolean;
     }>(`/bootstrap${query}`, { signal });
   },
 
@@ -405,6 +408,23 @@ export const api = {
   },
 
   // Questions
+  async findSimilarQuestions(
+    data: {
+      query: string;
+      details?: string;
+      mode?: QuestionSimilarityMode;
+      exclude_id?: number;
+      limit?: number;
+    },
+    signal?: AbortSignal
+  ) {
+    return request<SimilarQuestionsResponse>('/questions/similar', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      signal,
+    });
+  },
+
   async createQuestion(data: { sprint_id: number; title: string; details?: string; user_id?: number }) {
     return request<{ success: boolean; question_id: number; question?: Question; message?: string }>(`/questions`, {
       method: 'POST',

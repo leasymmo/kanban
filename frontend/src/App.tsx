@@ -158,6 +158,7 @@ export const App: React.FC = () => {
   const [editingPendingTask, setEditingPendingTask] = useState<Task | null>(null);
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
   const [editingMeetingQuestion, setEditingMeetingQuestion] = useState<Question | null>(null);
+  const [aiSimilarityAvailable, setAiSimilarityAvailable] = useState(false);
 
   // Filtres & préférences de tri des tâches
   const taskFilters = useTaskFilters(properties, currentUser);
@@ -457,6 +458,7 @@ export const App: React.FC = () => {
     setEditingPendingTask(null);
     setIsQuestionModalOpen(false);
     setEditingMeetingQuestion(null);
+    setAiSimilarityAvailable(false);
     paginatedTasksRef.current.resetStore();
     paginatedQuestionsRef.current.resetStore();
     meetingDataRef.current.resetStore();
@@ -494,6 +496,7 @@ export const App: React.FC = () => {
       setActiveTab(userPrefs.activeTab ?? 'tasks');
       setProperties(boot.properties ?? []);
       setSprints(boot.sprints ?? []);
+      setAiSimilarityAvailable(Boolean(boot.ai_similarity_available));
 
       if (boot.sprint_details) {
         setCurrentSprintId(boot.sprint_details.sprint.id);
@@ -1078,6 +1081,7 @@ export const App: React.FC = () => {
                     onUpdateAnswer={handleUpdateAnswer}
                     onDeleteAnswer={handleDeleteAnswer}
                     isReadOnly={isReadOnly}
+                    aiSimilarityAvailable={aiSimilarityAvailable}
                   />
                 </Suspense>
               ) : (
@@ -1193,6 +1197,7 @@ export const App: React.FC = () => {
             users={allUsers}
             currentUser={currentUser}
             editingQuestion={editingMeetingQuestion}
+            aiSimilarityAvailable={aiSimilarityAvailable}
             onAddQuestion={handleAddQuestion}
             onUpdateQuestion={handleUpdateQuestion}
           />

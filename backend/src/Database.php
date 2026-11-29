@@ -78,7 +78,7 @@ class Database {
                 ");
             }
 
-            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'], $appliedVersions['v14_user_avatar'])) {
+            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'], $appliedVersions['v14_user_avatar'], $appliedVersions['v15_question_embeddings'])) {
                 return;
             }
 
@@ -520,6 +520,31 @@ class Database {
                         $db->exec("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NULL DEFAULT NULL AFTER initials");
                     }
                     $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v14_user_avatar']);
+                }
+            }
+
+            if (!isset($appliedVersions['v15_question_embeddings'])) {
+                $driver = (string)$db->getAttribute(PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $cols = $db->query("PRAGMA table_info(questions)")->fetchAll(PDO::FETCH_ASSOC);
+                    $existingCols = array_column($cols, 'name');
+                    if (!in_array('embedding', $existingCols, true)) {
+                        $db->exec("ALTER TABLE questions ADD COLUMN embedding BLOB NULL DEFAULT NULL");
+                    }
+                    if (!in_array('embedding_model', $existingCols, true)) {
+                        $db->exec("ALTER TABLE questions ADD COLUMN embedding_model TEXT NULL DEFAULT NULL");
+                    }
+                    $db->prepare("INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v15_question_embeddings']);
+                } else {
+                    $colsEmb = $db->query("SHOW COLUMNS FROM questions LIKE 'embedding'")->fetchAll();
+                    if (empty($colsEmb)) {
+                        $db->exec("ALTER TABLE questions ADD COLUMN embedding MEDIUMBLOB NULL DEFAULT NULL AFTER final_answer");
+                    }
+                    $colsModel = $db->query("SHOW COLUMNS FROM questions LIKE 'embedding_model'")->fetchAll();
+                    if (empty($colsModel)) {
+                        $db->exec("ALTER TABLE questions ADD COLUMN embedding_model VARCHAR(64) NULL DEFAULT NULL AFTER embedding");
+                    }
+                    $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v15_question_embeddings']);
                 }
             }
         } catch (\Throwable $e) {

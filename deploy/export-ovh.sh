@@ -62,10 +62,13 @@ cp "$PROJECT_ROOT/backend/public/.htaccess" "$BUILD_DIR/api/.htaccess"
 # Si un fichier .env local existe, on génère config.local.php (sans exposer .env sur la racine web)
 if [ -f "$PROJECT_ROOT/backend/.env" ]; then
     echo "==> 4b. Génération de config.local.php depuis backend/.env pour compatibilité OVH..."
-    DB_HOST=$(grep -E '^DB_HOST=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'")
-    DB_NAME=$(grep -E '^DB_NAME=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'")
-    DB_USER=$(grep -E '^DB_USER=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'")
-    DB_PASS=$(grep -E '^DB_PASSWORD=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'")
+    DB_HOST=$(grep -E '^DB_HOST=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
+    DB_NAME=$(grep -E '^DB_NAME=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
+    DB_USER=$(grep -E '^DB_USER=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
+    DB_PASS=$(grep -E '^DB_PASSWORD=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
+    GEMINI_KEY=$(grep -E '^GEMINI_API_KEY=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
+    GEMINI_MODEL=$(grep -E '^GEMINI_EMBEDDING_MODEL=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
+    GEMINI_DIMS=$(grep -E '^GEMINI_EMBEDDING_DIMENSIONS=' "$PROJECT_ROOT/backend/.env" | cut -d '=' -f2- | tr -d '"' | tr -d "'" || true)
 
     cat << EOF > "$BUILD_DIR/api/config/config.local.php"
 <?php
@@ -78,6 +81,11 @@ return [
         'username' => '${DB_USER:-carredjkanban}',
         'password' => '${DB_PASS}',
         'charset' => 'utf8mb4',
+    ],
+    'ai' => [
+        'gemini_api_key' => '${GEMINI_KEY}',
+        'gemini_embedding_model' => '${GEMINI_MODEL:-gemini-embedding-001}',
+        'embedding_dimensions' => ${GEMINI_DIMS:-768},
     ]
 ];
 EOF
@@ -121,6 +129,9 @@ if [ -f "$PROJECT_ROOT/backend/database/migration_v13.sql" ]; then
 fi
 if [ -f "$PROJECT_ROOT/backend/database/migration_v14.sql" ]; then
     cp "$PROJECT_ROOT/backend/database/migration_v14.sql" "$BUILD_DIR/database/"
+fi
+if [ -f "$PROJECT_ROOT/backend/database/migration_v15.sql" ]; then
+    cp "$PROJECT_ROOT/backend/database/migration_v15.sql" "$BUILD_DIR/database/"
 fi
 
 # Si la seed de production existe localement dans .agents/notes/, on la copie aussi pour phpMyAdmin
@@ -175,22 +186,8 @@ cat << 'EOF' > "$BUILD_DIR/.htaccess"
 </IfModule>
 EOF
 
-echo "==> 7. Création de config.local.example.php..."
-cat << 'EOF' > "$BUILD_DIR/api/config/config.local.example.php"
-<?php
-// Renommez ce fichier en config.local.php sur votre serveur
-// si vous n'utilisez pas de fichier .env.
-return [
-    'driver' => 'mysql',
-    'mysql' => [
-        'host' => 'votre-serveur.mysql.db',
-        'database' => 'nom_de_base',
-        'username' => 'utilisateur_mysql',
-        'password' => 'VOTRE_MOT_DE_PASSE_MYSQL_ICI',
-        'charset' => 'utf8mb4',
-    ]
-];
-EOF
+echo "==> 7. Copie de config.local.example.php..."
+cp "$PROJECT_ROOT/backend/config/config.local.example.php" "$BUILD_DIR/api/config/config.local.example.php"
 
 echo "------------------------------------------------------------------"
 echo "✅ Package prêt dans le dossier : deploy/www/"

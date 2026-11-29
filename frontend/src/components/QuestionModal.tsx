@@ -1,7 +1,21 @@
 import React, { useState, useEffect, useId } from 'react';
-import { Question, User } from '../types';
+import {
+  Question,
+  QuestionSimilarityMode,
+  SimilarQuestionMatch,
+  User,
+} from '../types';
+import { api, isAbortError } from '../api/client';
+import { formatQuestionDate } from '../utils/questions';
 import { Badge, Button, Modal } from './ui';
-import { AlertCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Lock,
+  Search,
+  Sparkles,
+} from 'lucide-react';
 
 interface QuestionModalProps {
   isOpen: boolean;
@@ -11,9 +25,12 @@ interface QuestionModalProps {
   currentUser: User | null;
   editingQuestion?: Question | null;
   initialUserId?: number;
+  aiSimilarityAvailable?: boolean;
   onAddQuestion: (data: { sprint_id: number; title: string; details?: string; user_id?: number }) => Promise<void>;
   onUpdateQuestion?: (id: number, data: Partial<Question>) => Promise<void>;
 }
+
+const MIN_SIMILARITY_QUERY_CHARS = 4;
 
 export const QuestionModal: React.FC<QuestionModalProps> = ({
   isOpen,
@@ -23,6 +40,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
   currentUser,
   editingQuestion = null,
   initialUserId,
+  aiSimilarityAvailable = false,
   onAddQuestion,
   onUpdateQuestion
 }) => {
@@ -39,6 +57,22 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [serverAiAvailable, setServerAiAvailable] = useState<boolean>(aiSimilarityAvailable);
+  const [preferredMode, setPreferredMode] = useState<QuestionSimilarityMode>(
+    aiSimilarityAvailable ? 'ai' : 'lexical'
+  );
+  const [similarMatches, setSimilarMatches] = useState<SimilarQuestionMatch[]>([]);
+  const [isSearchingSimilar, setIsSearchingSimilar] = useState(false);
+  const [usedMode, setUsedMode] = useState<QuestionSimilarityMode>(
+    aiSimilarityAvailable ? 'ai' : 'lexical'
+  );
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [hasSearchedSimilar, setHasSearchedSimilar] = useState(false);
+
+  useEffect(() => {
+    setServerAiAvailable(aiSimilarityAvailable);
+  }, [aiSimilarityAvailable]);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -52,9 +86,76 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       setTargetUserId(initialUserId || currentUser?.id || users[0]?.id || 0);
     }
     setError(null);
+    setServerAiAvailable(aiSimilarityAvailable);
+    setPreferredMode(aiSimilarityAvailable ? 'ai' : 'lexical');
+    setSimilarMatches([]);
+    setIsSearchingSimilar(false);
+    setUsedMode(aiSimilarityAvailable ? 'ai' : 'lexical');
+    setFallbackReason(null);
+    setHasSearchedSimilar(false);
     // Intentionally omit `users` reference to avoid resetting draft fields mid-typing
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, editingQuestion?.id, initialUserId, currentUser?.id]);
+  }, [isOpen, editingQuestion?.id, initialUserId, currentUser?.id, aiSimilarityAvailable]);
+
+  const effectiveMode: QuestionSimilarityMode = serverAiAvailable ? preferredMode : 'lexical';
+
+  useEffect(() => {
+    if (!isOpen || isEdit) {
+      return;
+    }
+
+    const trimmedTitle = title.trim();
+    const trimmedDetails = details.trim();
+
+    if (trimmedTitle.length < MIN_SIMILARITY_QUERY_CHARS) {
+      setSimilarMatches([]);
+      setIsSearchingSimilar(false);
+      setHasSearchedSimilar(false);
+      setFallbackReason(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const delayMs = effectiveMode === 'ai' ? 550 : 280;
+    setIsSearchingSimilar(true);
+
+    const timerId = window.setTimeout(async () => {
+      try {
+        const res = await api.findSimilarQuestions(
+          {
+            query: trimmedTitle,
+            details: trimmedDetails || undefined,
+            mode: effectiveMode,
+            limit: 5,
+          },
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+
+        setServerAiAvailable(res.ai_available);
+        if (!res.ai_available && preferredMode === 'ai') {
+          setPreferredMode('lexical');
+        }
+        setSimilarMatches(res.matches || []);
+        setUsedMode(res.used_mode);
+        setFallbackReason(res.fallback_reason || null);
+        setHasSearchedSimilar(true);
+      } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        setFallbackReason("Impossible de vérifier l'historique pour le moment.");
+        setHasSearchedSimilar(true);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingSimilar(false);
+        }
+      }
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [isOpen, isEdit, title, details, effectiveMode, preferredMode]);
 
   const hasOrphanAuthor =
     isEdit && editingQuestion && !users.some((u) => u.id === editingQuestion.user_id);
@@ -133,7 +234,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       onClose={onClose}
       title={isEdit ? 'Modifier la question' : 'Poser une question'}
       headerBadge={<Badge variant="accent">Réunion</Badge>}
-      maxWidthClass="max-w-lg"
+      maxWidthClass={isEdit ? 'max-w-lg' : 'max-w-xl'}
       canClose={!isSubmitting}
       asForm
       onSubmit={handleSubmit}
@@ -215,6 +316,190 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
             ))}
           </select>
         </div>
+      )}
+
+      {!isEdit && (
+        <section
+          aria-live="polite"
+          className="rounded-cdh-lg border border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-control)]/60 p-3 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {isSearchingSimilar ? (
+                <Loader2
+                  className="w-3.5 h-3.5 text-[var(--cdh-accent)] animate-spin shrink-0"
+                  strokeWidth={2}
+                />
+              ) : (
+                <Sparkles
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    effectiveMode === 'ai'
+                      ? 'text-[var(--cdh-accent)]'
+                      : 'text-[var(--cdh-text-tertiary)]'
+                  }`}
+                  strokeWidth={2}
+                />
+              )}
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--cdh-text-secondary)]">
+                Questions similaires
+              </span>
+              {hasSearchedSimilar && similarMatches.length > 0 && (
+                <Badge variant="warning" pill>
+                  {similarMatches.length} trouvée{similarMatches.length > 1 ? 's' : ''}
+                </Badge>
+              )}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Mode de recherche des questions similaires"
+              className="inline-flex items-center p-0.5 rounded-cdh-md bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-hairline)]"
+            >
+              <button
+                type="button"
+                disabled={!serverAiAvailable}
+                aria-pressed={effectiveMode === 'ai'}
+                title={
+                  serverAiAvailable
+                    ? 'Recherche sémantique par IA (Google Gemini)'
+                    : 'Recherche IA indisponible : clé API Gemini non configurée sur le serveur'
+                }
+                onClick={() => {
+                  if (serverAiAvailable) setPreferredMode('ai');
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-[7px] text-[11px] font-semibold transition-colors ${
+                  !serverAiAvailable
+                    ? 'text-[var(--cdh-text-tertiary)] opacity-60 cursor-not-allowed'
+                    : effectiveMode === 'ai'
+                    ? 'bg-[var(--cdh-accent)] text-[var(--cdh-on-accent)] shadow-sm cursor-pointer'
+                    : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] cursor-pointer'
+                }`}
+              >
+                {serverAiAvailable ? (
+                  <Sparkles className="w-3 h-3 shrink-0" strokeWidth={2} />
+                ) : (
+                  <Lock className="w-3 h-3 shrink-0" strokeWidth={2} />
+                )}
+                <span>IA</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={effectiveMode === 'lexical'}
+                title="Recherche lexicale rapide par mots-clés et tolérance aux fautes de frappe"
+                onClick={() => setPreferredMode('lexical')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-[7px] text-[11px] font-semibold transition-colors cursor-pointer ${
+                  effectiveMode === 'lexical'
+                    ? 'bg-[var(--cdh-accent)] text-[var(--cdh-on-accent)] shadow-sm'
+                    : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)]'
+                }`}
+              >
+                <Search className="w-3 h-3 shrink-0" strokeWidth={2} />
+                <span>Lexicale</span>
+              </button>
+            </div>
+          </div>
+
+          {!serverAiAvailable && (
+            <p className="text-[11px] text-[var(--cdh-text-tertiary)] flex items-center gap-1.5">
+              <Lock className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+              <span>
+                Mode IA verrouillé sur lexical (clé API Gemini non configurée côté serveur).
+              </span>
+            </p>
+          )}
+
+          {fallbackReason && serverAiAvailable && (
+            <p className="text-[11px] text-[var(--cdh-warning)] flex items-center gap-1.5 font-medium">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span>{fallbackReason}</span>
+            </p>
+          )}
+
+          {title.trim().length < MIN_SIMILARITY_QUERY_CHARS ? (
+            <p className="text-[11px] text-[var(--cdh-text-tertiary)]">
+              Saisissez au moins {MIN_SIMILARITY_QUERY_CHARS} caractères dans l’intitulé pour vérifier si une question proche existe déjà sur un point passé ou en cours.
+            </p>
+          ) : isSearchingSimilar && similarMatches.length === 0 ? (
+            <p className="text-[11px] text-[var(--cdh-text-secondary)]">
+              {effectiveMode === 'ai'
+                ? 'Analyse sémantique des sprints en cours…'
+                : 'Recherche lexicale dans les sprints…'}
+            </p>
+          ) : hasSearchedSimilar && similarMatches.length === 0 ? (
+            <p className="text-[11px] text-[var(--cdh-text-tertiary)]">
+              Aucune question similaire détectée ({usedMode === 'ai' ? 'IA Gemini' : 'recherche lexicale'}).
+            </p>
+          ) : similarMatches.length > 0 ? (
+            <div className="space-y-2">
+              <div className="max-h-56 overflow-y-auto pr-1 space-y-2">
+                {similarMatches.map((match) => {
+                  const scoreVariant =
+                    match.score >= 85 ? 'danger' : match.score >= 68 ? 'warning' : 'accent';
+                  const matchDate = formatQuestionDate(match.created_at);
+                  const hasDecision = Boolean(match.final_answer && match.final_answer.trim() !== '');
+
+                  return (
+                    <div
+                      key={match.id}
+                      className="rounded-cdh-md bg-[var(--cdh-surface-card)] border border-[var(--cdh-border-hairline)] p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge variant={scoreVariant} pill>
+                            {match.score} % similaire
+                          </Badge>
+                          <Badge
+                            variant={match.sprint_status === 'active' ? 'accent' : 'neutral'}
+                            pill
+                          >
+                            Point #{match.sprint_number} ·{' '}
+                            {match.sprint_status === 'active' ? 'En cours' : 'Archivé'}
+                          </Badge>
+                        </div>
+                        <span className="text-[11px] text-[var(--cdh-text-tertiary)] tabular-nums">
+                          {match.user_name}
+                          {matchDate ? ` · ${matchDate}` : ''}
+                        </span>
+                      </div>
+
+                      <p className="text-xs font-semibold text-[var(--cdh-text-primary)] leading-snug break-words">
+                        {match.title}
+                      </p>
+
+                      {match.details && (
+                        <p className="text-[11px] text-[var(--cdh-text-secondary)] line-clamp-2 leading-snug break-words">
+                          {match.details}
+                        </p>
+                      )}
+
+                      {hasDecision ? (
+                        <div className="text-[11px] px-2 py-1 rounded-cdh-sm bg-[var(--cdh-success-soft)] text-[var(--cdh-text-primary)] flex items-start gap-1.5">
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 text-[var(--cdh-success)] shrink-0 mt-0.5"
+                            strokeWidth={2}
+                          />
+                          <span className="break-words">
+                            <strong className="text-[var(--cdh-success)]">Décision : </strong>
+                            {match.final_answer}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] italic text-[var(--cdh-text-tertiary)]">
+                          Aucune décision définitive enregistrée.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="text-[11px] text-[var(--cdh-text-tertiary)]">
+                Indication non bloquante ({usedMode === 'ai' ? 'IA Gemini' : 'lexicale'}) — vous pouvez tout de même ajouter cette question.
+              </p>
+            </div>
+          ) : null}
+        </section>
       )}
     </Modal>
   );

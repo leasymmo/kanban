@@ -12,6 +12,7 @@ use App\Pagination\PaginatedResult;
 use App\Pagination\PaginationException;
 use App\Pagination\QueryFilter;
 use App\Pagination\Specs\QuestionQuerySpec;
+use App\Services\QuestionSimilarityService;
 use PDO;
 
 class QuestionController {
@@ -169,6 +170,12 @@ class QuestionController {
         ");
         $stmt->execute([$sprintId, $targetUserId, $currentUser['id'], $title, $details !== '' ? $details : null]);
         $newQuestionId = (int)$db->lastInsertId();
+        QuestionSimilarityService::indexQuestionEmbedding(
+            $db,
+            $newQuestionId,
+            $title,
+            $details !== '' ? $details : null
+        );
         $hydrated = QuestionQuerySpec::hydrateById($db, $newQuestionId, (string)$sprint['status'], $currentUser);
 
         Response::json([
@@ -246,6 +253,10 @@ class QuestionController {
             WHERE id = ?
         ");
         $stmtUpdate->execute([$title, $details, $userId, $id]);
+
+        if ($title !== $question['title'] || $details !== $question['details']) {
+            QuestionSimilarityService::indexQuestionEmbedding($db, $id, $title, $details);
+        }
 
         $hydrated = QuestionQuerySpec::hydrateById($db, $id, (string)$question['sprint_status'], $currentUser);
 
@@ -502,5 +513,43 @@ class QuestionController {
             'message' => $finalAnswer !== null ? 'Décision enregistrée avec succès' : 'Décision supprimée',
             'final_answer' => $finalAnswer
         ]);
+    }
+
+    /**
+     * POST /api/questions/similar
+     * Recherche des questions similaires dans tous les sprints (IA Gemini ou lexical).
+     */
+    public function findSimilar(): void {
+        Auth::requireAuth();
+        $db = Database::getConnection();
+
+        $body = Request::jsonBody();
+        $query = Request::string($body, 'query');
+        $details = Request::string($body, 'details');
+        $mode = strtolower(Request::string($body, 'mode', 'ai'));
+        if ($mode !== 'lexical') {
+            $mode = 'ai';
+        }
+
+        $excludeId = null;
+        if (isset($body['exclude_id']) && is_numeric($body['exclude_id']) && (int)$body['exclude_id'] > 0) {
+            $excludeId = (int)$body['exclude_id'];
+        }
+
+        $limit = 5;
+        if (isset($body['limit']) && is_numeric($body['limit'])) {
+            $limit = max(1, min(10, (int)$body['limit']));
+        }
+
+        $result = QuestionSimilarityService::findSimilar(
+            $db,
+            $query,
+            $details !== '' ? $details : null,
+            $mode,
+            $excludeId,
+            $limit
+        );
+
+        Response::json(array_merge(['success' => true], $result));
     }
 }

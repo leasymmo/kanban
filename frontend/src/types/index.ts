@@ -217,3 +217,29 @@ export type QuestionSortKey =
   | 'answers_count'
   | 'user'
   | 'id';
+
+export type QuestionSimilarityMode = 'ai' | 'lexical';
+
+export interface SimilarQuestionMatch {
+  id: number;
+  sprint_id: number;
+  sprint_number: number;
+  sprint_name: string;
+  sprint_status: 'active' | 'closed';
+  user_id: number | null;
+  user_name: string;
+  title: string;
+  details?: string | null;
+  final_answer?: string | null;
+  created_at: string;
+  score: number;
+}
+
+export interface SimilarQuestionsResponse {
+  success: boolean;
+  ai_available: boolean;
+  requested_mode: QuestionSimilarityMode;
+  used_mode: QuestionSimilarityMode;
+  fallback_reason: string | null;
+  matches: SimilarQuestionMatch[];
+}
