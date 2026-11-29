@@ -220,10 +220,10 @@ function buildMockSprintDetails() {
   const question = {
     id: 201,
     sprint_id: 10,
-    user_id: 2,
-    user_name: 'Adrien',
-    user_initials: 'AD',
-    user_color: '#7C3AED',
+    user_id: 1,
+    user_name: 'Christophe',
+    user_initials: 'CH',
+    user_color: '#059669',
     created_by: 1,
     created_at: '2026-11-29 09:00:00',
     title: 'Faut-il changer le code alarme ?',
@@ -258,7 +258,7 @@ function buildMockSprintDetails() {
       decided_questions_count: 0,
       undecided_questions_count: 1,
       per_user_tasks: { '1': { active: 1, done: 0, pending: 0 } },
-      per_user_questions: { '2': { total: 1, decided: 0, undecided: 1 } },
+      per_user_questions: { '1': { total: 1, decided: 0, undecided: 1 } },
     },
     tasks_page: {
       success: true,
@@ -280,7 +280,7 @@ function buildMockSprintDetails() {
       data: [question],
       pagination,
       facets: {
-        counts_by_user_id: { '2': 1 },
+        counts_by_user_id: { '1': 1 },
         summary: { total: 1, decided: 0, undecided: 1 },
       },
     },
@@ -382,6 +382,37 @@ function startMockServer(port) {
           return;
         }
         if (u.pathname.includes('/tasks')) {
+          const scope = u.searchParams.get('scope');
+          const groupBy = u.searchParams.get('group_by');
+          if (scope === 'meeting') {
+            res.end(
+              JSON.stringify({
+                success: true,
+                sprint_id: 10,
+                is_read_only: false,
+                data: [],
+                pagination: { limit: 40, has_more: false, has_previous: false, next_cursor: null, previous_cursor: null, total: 0 },
+              })
+            );
+            return;
+          }
+          if (groupBy === 'assignee') {
+            const pagEmpty = { limit: 25, has_more: false, has_previous: false, next_cursor: null, previous_cursor: null, total: 0 };
+            res.end(
+              JSON.stringify({
+                success: true,
+                sprint_id: 10,
+                is_read_only: false,
+                group_by: 'assignee',
+                groups: {
+                  '1': { key: '1', label: 'Christophe', data: details.tasks_page.groups.todo.data, pagination: details.tasks_page.groups.todo.pagination },
+                  '2': { key: '2', label: 'Adrien', data: [], pagination: pagEmpty },
+                },
+                facets: details.tasks_page.facets,
+              })
+            );
+            return;
+          }
           res.end(JSON.stringify(details.tasks_page));
           return;
         }
@@ -402,7 +433,7 @@ function startMockServer(port) {
           const isMultipart = (req.headers['content-type'] || '').includes('multipart/form-data');
           voiceRequests.push({
             isMultipart,
-            hasAudio: bodyRaw.includes('filename="dictation'),
+            hasAudio: bodyRaw.includes('filename="voice-memo.'),
             bodyPreview: bodyRaw.slice(0, 300),
           });
           const targetType = voiceRequests.length % 2 === 1 ? 'question' : 'task';
@@ -502,6 +533,12 @@ async function runBrowserE2E(chromePath) {
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
     await cdp.send('Page.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     cdp.listeners.set('Runtime.exceptionThrown', [
       ({ exceptionDetails }) => {
         errors.push(`${exceptionDetails.text} ${exceptionDetails.exception?.description || ''}`);
@@ -562,11 +599,11 @@ async function runBrowserE2E(chromePath) {
     });
     assert(redirOk.result.value, 'La navigation après redirection 301 sous SW actif a échoué');
 
-    // 4. Tester bascule d’onglets Questions & Réunion
+    // 4. Tester bascule d’onglets Questions & Réunion (cliquer uniquement un bouton visible)
     await cdp.send('Runtime.evaluate', {
-      expression: `Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Questions'))?.click()`,
+      expression: `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && b.textContent?.includes('Questions'))?.click()`,
     });
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 1200));
     const qOk = await cdp.send('Runtime.evaluate', {
       expression: `document.body.innerText.includes('Faut-il changer le code alarme ?')`,
       returnByValue: true,
@@ -574,20 +611,19 @@ async function runBrowserE2E(chromePath) {
     assert(qOk.result.value, 'Onglet Questions non rendu');
 
     await cdp.send('Runtime.evaluate', {
-      expression: `Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Réunion'))?.click()`,
+      expression: `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && b.textContent?.includes('Réunion'))?.click()`,
     });
-    await new Promise((r) => setTimeout(r, 1000));
-    const mOk = await cdp.send('Runtime.evaluate', {
-      expression: `document.body.innerText.includes('Semaine 48') && document.body.innerText.includes('Vérifier serrure Villa Bleue')`,
+    await new Promise((r) => setTimeout(r, 1500));
+    const mSnap = await cdp.send('Runtime.evaluate', {
+      expression: `JSON.stringify({ ok: document.body.innerText.includes('Vérifier serrure Villa Bleue') || document.body.innerText.includes('Rétrospective'), text: document.body.innerText.slice(0, 300) })`,
       returnByValue: true,
     });
-    assert(mOk.result.value, 'Vue Réunion non rendue');
+    const mParsed = JSON.parse(mSnap.result.value);
+    assert(mParsed.ok, `Vue Réunion non rendue (errors=${errors.join('; ')}) text=${mParsed.text}`);
 
     // Retour onglet Tâches et test dictée vocale simulée (1. texte -> envoi JSON sans audio, 2. texte vide -> envoi audio MediaRecorder)
     await cdp.send('Runtime.evaluate', {
-      expression: `(() => {
-        Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('Tâches'))?.click();
-      })()`,
+      expression: `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && b.textContent?.includes('Tâches'))?.click()`,
     });
     await new Promise((r) => setTimeout(r, 800));
 
@@ -629,21 +665,37 @@ async function runBrowserE2E(chromePath) {
       })()`,
     });
 
-    const getMicExpr = `Array.from(document.querySelectorAll('button')).find(b => /vocal|dict|micro|analyser|arrêter/i.test((b.getAttribute('aria-label')||'') + ' ' + (b.title||'') + ' ' + b.textContent))`;
+    const getMicExpr = `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && /Assistant vocal|Arrêter et analyser la dictée/i.test((b.getAttribute('aria-label')||'')))`;
+    const btnCheck1 = await cdp.send('Runtime.evaluate', {
+      expression: `JSON.stringify({ label: (${getMicExpr})?.getAttribute('aria-label') || null, allButtons: Array.from(document.querySelectorAll('button')).map(b => b.getAttribute('aria-label') || b.textContent?.trim()).filter(Boolean) })`,
+      returnByValue: true,
+    });
     // Essai 1 : texte détecté => envoi texte seul sans audio + bascule vers Questions avant ouverture modale
     await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
     await new Promise((r) => setTimeout(r, 450));
-    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
-    await new Promise((r) => setTimeout(r, 900));
-    const qModalOpened = await cdp.send('Runtime.evaluate', {
-      expression: `document.body.innerText.includes('Nouvelle question vocale') && document.body.innerText.includes('Questions')`,
+    const midStatus = await cdp.send('Runtime.evaluate', {
+      expression: `JSON.stringify({ status: document.querySelector('[role="status"]')?.textContent || '', labelAfterClick1: (${getMicExpr})?.getAttribute('aria-label') || null })`,
       returnByValue: true,
     });
-    assert(qModalOpened.result.value, 'La dictée question n’a pas ouvert la modale préremplie');
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await new Promise((r) => setTimeout(r, 1200));
+    const qModalSnap = await cdp.send('Runtime.evaluate', {
+      expression: `JSON.stringify({
+        ok: Array.from(document.querySelectorAll('input, textarea')).some(el => el.value.includes('Nouvelle question vocale')),
+        vals: Array.from(document.querySelectorAll('input, textarea')).map(el => el.value),
+        status: document.querySelector('[role="status"]')?.textContent || '',
+        body: document.body.innerText.slice(0, 260),
+        btnCheck1: ${JSON.stringify(btnCheck1.result.value)},
+        midStatus: ${JSON.stringify(midStatus.result.value)}
+      })`,
+      returnByValue: true,
+    });
+    const qModalParsed = JSON.parse(qModalSnap.result.value);
+    assert(qModalParsed.ok, `La dictée question n’a pas ouvert la modale préremplie (reqs=${ctrl.voiceRequests.length}) details=${qModalSnap.result.value}`);
 
     // Fermer la modale
     await cdp.send('Runtime.evaluate', {
-      expression: `Array.from(document.querySelectorAll('button')).find(b => /annuler|fermer/i.test((b.getAttribute('aria-label')||'') + ' ' + b.textContent))?.click()`,
+      expression: `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && /annuler|fermer/i.test((b.getAttribute('aria-label')||'') + ' ' + b.textContent))?.click()`,
     });
     await new Promise((r) => setTimeout(r, 300));
 

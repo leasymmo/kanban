@@ -514,7 +514,6 @@ export function useVoiceAssistant({
 
   const stopRecorderSafely = useCallback(
     (recorder: MediaRecorder, shouldDiscard: boolean) => {
-      discardOnStopRef.current = shouldDiscard;
       backupCancelPendingRef.current = shouldDiscard;
       stopTimer();
       activeKeyHeldRef.current = false;
@@ -611,7 +610,12 @@ export function useVoiceAssistant({
       chunksRef.current = [];
 
       recorder.ondataavailable = (event: BlobEvent) => {
-        if (event.data && event.data.size > 0 && !discardOnStopRef.current) {
+        if (
+          event.data &&
+          event.data.size > 0 &&
+          !discardOnStopRef.current &&
+          !backupCancelPendingRef.current
+        ) {
           chunksRef.current.push(event.data);
         }
       };
@@ -629,7 +633,7 @@ export function useVoiceAssistant({
 
       recorder.onstop = () => {
         clearRecorderStopFallback();
-        const shouldDiscard = discardOnStopRef.current;
+        const shouldDiscard = discardOnStopRef.current || backupCancelPendingRef.current;
         const fallbackDefaultMime = isIOSWebKit() ? 'audio/mp4' : 'audio/webm';
         const actualMime = recorder.mimeType || preferredMime || fallbackDefaultMime;
         const collected = chunksRef.current;
@@ -778,11 +782,7 @@ export function useVoiceAssistant({
         resetToIdle();
         if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
           if (fromSpeechFallback) {
-            if (isFirefoxDesktop()) {
-              speechUnsupportedRef.current = true;
-            } else {
-              preferAudioNextTapRef.current = true;
-            }
+            preferAudioNextTapRef.current = true;
             syncSpeechFallbackIndicator();
             onInfoRef.current?.(
               'Mode audio prêt — appuyez de nouveau sur le micro pour enregistrer.'
