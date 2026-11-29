@@ -722,6 +722,129 @@ async function runBrowserE2E(chromePath) {
   }
 }
 
+async function runIOSSafariE2E(chromePath) {
+  const port = 8794;
+  const ctrl = await startMockServer(port);
+  const userDataDir = fs.mkdtempSync('/tmp/cdh-verify-ios-');
+  const debugPort = 9450 + Math.floor(Math.random() * 300);
+  const { proc, wsUrl } = await launchChrome(chromePath, debugPort, userDataDir);
+  const cdp = new CdpClient(wsUrl);
+  const errors = [];
+  const consoleErrors = [];
+
+  try {
+    await cdp.connect();
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.enable');
+    await cdp.send('Emulation.setUserAgentOverride', {
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
+      platform: 'iPhone',
+    });
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    cdp.listeners.set('Runtime.exceptionThrown', [
+      ({ exceptionDetails }) => {
+        errors.push(`${exceptionDetails.text} ${exceptionDetails.exception?.description || ''}`);
+      },
+    ]);
+    cdp.listeners.set('Runtime.consoleAPICalled', [
+      ({ type, args }) => {
+        if (type === 'error') consoleErrors.push(args.map((a) => a.value || a.description).join(' '));
+      },
+    ]);
+
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/kanban/` });
+    await new Promise((r) => setTimeout(r, 2500));
+
+    await cdp.send('Runtime.evaluate', {
+      expression: `(() => {
+        window.__iosGumCalls = 0;
+        window.navigator.mediaDevices = window.navigator.mediaDevices || {};
+        window.navigator.mediaDevices.getUserMedia = async () => {
+          window.__iosGumCalls += 1;
+          return { getTracks: () => [{ stop: () => {} }] };
+        };
+        window.MediaRecorder = class {
+          constructor() { this.state = 'inactive'; this.mimeType = 'audio/mp4'; this.ondataavailable = null; this.onstop = null; }
+          start() { this.state = 'recording'; }
+          requestData() {
+            // Sur iOS, simuler le vidage de la piste : vide seulement si aucune réinitialisation n'a eu lieu (<=1 appel)
+            const size = window.__iosGumCalls >= 2 ? 512 : 0;
+            this.ondataavailable?.({ data: new Blob([new Uint8Array(size)], { type: 'audio/mp4' }) });
+          }
+          stop() {
+            this.state = 'inactive';
+            setTimeout(() => this.onstop?.(), 40);
+          }
+        };
+        window.MediaRecorder.isTypeSupported = (m) => m === 'audio/mp4';
+        try { delete window.SpeechRecognition; } catch {}
+        window.SpeechRecognition = undefined;
+        window.webkitSpeechRecognition = class {
+          constructor() { this.lang = 'fr-FR'; this.continuous = false; this.interimResults = true; }
+          start() {
+            setTimeout(() => {
+              this.onstart?.();
+              this.onresult?.({ results: [{ isFinal: true, 0: { transcript: 'Créer une tâche de test' } }] });
+            }, 50);
+          }
+          stop() { setTimeout(() => this.onend?.(), 40); }
+          abort() { setTimeout(() => this.onend?.(), 10); }
+        };
+      })()`,
+    });
+
+    const getMicExpr = `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && /Assistant vocal|Arrêter et analyser la dictée/i.test((b.getAttribute('aria-label')||'')))`;
+    const closeModal = async () => {
+      await cdp.send('Runtime.evaluate', {
+        expression: `Array.from(document.querySelectorAll('button')).find(b => b.getClientRects().length > 0 && /annuler|fermer/i.test((b.getAttribute('aria-label')||'') + ' ' + b.textContent))?.click()`,
+      });
+      await new Promise((r) => setTimeout(r, 300));
+    };
+
+    // Essai 1 iOS : SpeechRecognition fonctionne et envoie sans audio
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await new Promise((r) => setTimeout(r, 350));
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await new Promise((r) => setTimeout(r, 1000));
+    await closeModal();
+
+    // Essai 2 iOS : recyclage automatique getUserMedia (2 appels sur cet essai) + MediaRecorder audio/mp4 dès la 1re tentative
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await new Promise((r) => setTimeout(r, 600));
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await new Promise((r) => setTimeout(r, 1000));
+    await closeModal();
+
+    // Essai 3 iOS : getUserMedia direct (1 seul appel sur cet essai) + audio
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await new Promise((r) => setTimeout(r, 450));
+    await cdp.send('Runtime.evaluate', { expression: `${getMicExpr}?.click()` });
+    await new Promise((r) => setTimeout(r, 1000));
+
+    const gumCalls = (await cdp.send('Runtime.evaluate', { expression: `window.__iosGumCalls`, returnByValue: true })).result.value;
+    assert.equal(gumCalls, 3, `Recyclage micro iOS attendu (2 appels essai #2 + 1 essai #3 = 3), reçu ${gumCalls}`);
+    assert.equal(ctrl.voiceRequests.length, 3, `Attendu 3 requêtes voice-draft iOS, reçu ${ctrl.voiceRequests.length}`);
+    assert.equal(ctrl.voiceRequests[0].hasAudio, false, 'iOS Essai #1 devait utiliser SpeechRecognition sans audio');
+    assert.equal(ctrl.voiceRequests[1].hasAudio, true, 'iOS Essai #2 devait envoyer l’audio sans erreur 0 octet');
+    assert.equal(ctrl.voiceRequests[2].hasAudio, true, 'iOS Essai #3 devait continuer en audio sans coupure');
+    assert.equal(errors.length, 0, `Exceptions iOS JS : ${errors.join(' | ')}`);
+    assert.equal(consoleErrors.length, 0, `Erreurs console iOS : ${consoleErrors.join(' | ')}`);
+    console.log('✅ iOS Safari E2E OK (1er SpeechRecognition + recyclage AVAudioSession 2e MediaRecorder + 3e)');
+  } finally {
+    cdp.close();
+    proc.kill('SIGKILL');
+    await new Promise((r) => setTimeout(r, 250));
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 });
+    ctrl.server.close();
+  }
+}
+
 async function main() {
   verifyStaticArtifacts();
   const chromePath = findChrome();
@@ -730,6 +853,7 @@ async function main() {
     return;
   }
   await runBrowserE2E(chromePath);
+  await runIOSSafariE2E(chromePath);
 }
 
 main().catch((err) => {

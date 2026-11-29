@@ -133,10 +133,44 @@ function supportsSimultaneousCapture(): boolean {
   return !isIOSWebKit() && !isDesktopSafari() && !isAndroidDevice();
 }
 
+function resetIOSAudioSessionSync(): void {
+  if (!isIOSWebKit() || typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const ctx = new AudioCtx();
+    const unlock = () => {
+      try {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+      } catch {
+        // Ignorer
+      }
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, 60);
+    };
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(unlock).catch(() => {
+        void ctx.close().catch(() => {});
+      });
+    } else {
+      unlock();
+    }
+  } catch {
+    // Ignorer si AudioContext indisponible
+  }
+}
+
 function getSupportedAudioMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
   const candidates = isIOSWebKit()
-    ? ['audio/webm;codecs=opus', 'audio/mp4', 'audio/aac', 'audio/webm']
+    ? ['audio/mp4', 'audio/aac', 'audio/webm;codecs=opus', 'audio/webm']
     : [
         'audio/webm;codecs=opus',
         'audio/webm',
@@ -233,6 +267,7 @@ export function useVoiceAssistant({
   const speechUnsupportedRef = useRef(false);
   const preferAudioNextTapRef = useRef(false);
   const iosSpeechConsumedRef = useRef(false);
+  const iosNeedsPostSpeechResetRef = useRef(false);
   const firefoxModelStatusRef = useRef<FirefoxSpeechStatus>('unknown');
   const firefoxLangRef = useRef<string>('fr-FR');
   const firefoxInstallAttemptedRef = useRef(false);
@@ -486,7 +521,16 @@ export function useVoiceAssistant({
   const submitAudioBlob = useCallback(
     async (audioBlob: Blob, mimeType: string) => {
       if (audioBlob.size < 256) {
-        onInfoRef.current?.('Enregistrement trop court — parlez un peu plus longtemps.');
+        const elapsedMs = Date.now() - startedAtRef.current;
+        if (elapsedMs >= 650 && isIOSWebKit()) {
+          iosNeedsPostSpeechResetRef.current = true;
+          resetIOSAudioSessionSync();
+          onInfoRef.current?.(
+            'Audio vide capté par Safari — réessayez (session micro réinitialisée).'
+          );
+        } else {
+          onInfoRef.current?.('Enregistrement trop court — parlez un peu plus longtemps.');
+        }
         setLiveTranscript('');
         setCaptureMode(null);
         updateVoiceState('idle');
@@ -571,6 +615,9 @@ export function useVoiceAssistant({
       }, RECORDER_STOP_FAILSAFE_MS);
 
       try {
+        if (isIOSWebKit() && recorder.state === 'recording' && typeof recorder.requestData === 'function') {
+          recorder.requestData();
+        }
         recorder.stop();
       } catch {
         releaseStream();
@@ -737,14 +784,34 @@ export function useVoiceAssistant({
       backupCancelPendingRef.current = false;
 
       try {
+        const iosDevice = isIOSWebKit();
+        if (iosDevice) {
+          resetIOSAudioSessionSync();
+        }
+
+        const audioConstraints: boolean | MediaTrackConstraints = iosDevice
+          ? true
+          : {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            };
+
         // Appel synchrone avant tout await pour préserver l'activation utilisateur Safari/Firefox
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
+        let stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+
+        // Après webkitSpeechRecognition sur iOS, le 1er MediaStream reste souvent muet (0 octet) ;
+        // recycler une fois la piste force iOS AVAudioSession à libérer SFSpeechRecognizer.
+        if (iosDevice && iosNeedsPostSpeechResetRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          await new Promise((resolve) => window.setTimeout(resolve, 160));
+          if (cancelPendingRef.current) {
+            resetToIdle();
+            return;
+          }
+          iosNeedsPostSpeechResetRef.current = false;
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
 
         isStartingRef.current = false;
 
@@ -833,6 +900,9 @@ export function useVoiceAssistant({
           // Ignorer
         }
         speechCooldownUntilRef.current = Date.now() + SPEECH_REOPEN_COOLDOWN_MS;
+      }
+      if (isIOSWebKit()) {
+        resetIOSAudioSessionSync();
       }
 
       stopTimer();
@@ -1216,6 +1286,7 @@ export function useVoiceAssistant({
           rec.start();
           if (iosDevice) {
             iosSpeechConsumedRef.current = true;
+            iosNeedsPostSpeechResetRef.current = true;
             syncSpeechFallbackIndicator();
           }
           startTimerLoop(() => stopRecordingAndSend());
