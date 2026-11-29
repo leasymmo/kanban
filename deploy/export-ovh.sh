@@ -186,8 +186,10 @@ cat << 'EOF' > "$BUILD_DIR/.htaccess"
         Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
 
-    <FilesMatch "^(index\.html|sw\.js)$">
-        Header set Cache-Control "no-cache, must-revalidate"
+    <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest)$">
+        Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+        Header always set Pragma "no-cache"
+        Header always set Expires "0"
     </FilesMatch>
 </IfModule>
 EOF

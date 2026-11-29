@@ -1,7 +1,13 @@
-const CACHE_NAME = 'kanban-cdh-v2';
+const CACHE_NAME = 'kanban-cdh-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -19,23 +25,23 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Ne jamais mettre en cache les appels API REST
-  if (url.pathname.includes('/api/')) return;
+  // Ne jamais mettre en cache les appels API REST ni le Service Worker lui-même
+  if (url.pathname.includes('/api/') || url.pathname.endsWith('/sw.js')) return;
 
-  // Navigation HTML : network-first avec fallback cache
+  // Navigation HTML : toujours contourner le cache HTTP navigateur (no-store) avec repli offline
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req.url, { cache: 'no-store', credentials: 'same-origin' })
         .then((res) => {
           const contentType = res.headers.get('content-type') || '';
           if (res.ok && contentType.includes('text/html')) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
           }
           return res;
         })
         .catch(() =>
-          caches.match(req).then((cached) => cached || caches.match('./index.html') || caches.match('./'))
+          caches.match('./index.html').then((cached) => cached || caches.match(req) || caches.match('./'))
         )
     );
     return;
