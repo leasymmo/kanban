@@ -140,6 +140,8 @@ export const App: React.FC = () => {
 
   const currentUserRef = useRef<User | null>(currentUser);
   currentUserRef.current = currentUser;
+  const activeTabRef = useRef<'tasks' | 'questions' | 'meeting'>(activeTab);
+  activeTabRef.current = activeTab;
   const sprintsRef = useRef<Sprint[]>(sprints);
   sprintsRef.current = sprints;
   const currentSprintIdRef = useRef<number | null>(currentSprintId);
@@ -577,6 +579,30 @@ export const App: React.FC = () => {
     [clearCrossTabTimer]
   );
 
+  // Bascule entre Tâches et Questions avant d'ouvrir la modale correspondante (sans jamais quitter la vue réunion)
+  const openModalAfterTabSync = useCallback(
+    (targetTab: 'tasks' | 'questions', openModal: () => void, beforeSwitch?: () => void) => {
+      clearCrossTabTimer();
+      const currentTab = activeTabRef.current;
+      const shouldSwitchTab =
+        (currentTab === 'tasks' && targetTab === 'questions') ||
+        (currentTab === 'questions' && targetTab === 'tasks');
+
+      if (!shouldSwitchTab) {
+        openModal();
+        return;
+      }
+
+      beforeSwitch?.();
+      handleChangeTab(targetTab);
+      crossTabModalTimerRef.current = window.setTimeout(() => {
+        crossTabModalTimerRef.current = null;
+        openModal();
+      }, 220);
+    },
+    [clearCrossTabTimer, handleChangeTab]
+  );
+
   const handleLoginSubmit = useCallback(async (emailOrId: string | number, password: string) => {
     return api.login(emailOrId, password);
   }, []);
@@ -782,19 +808,17 @@ export const App: React.FC = () => {
       if ((keyLower === 'n' || e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') && activeSprint) {
         e.preventDefault();
         if (activeTab === 'questions') {
-          clearCrossTabTimer();
-          saveUserPreferences(currentUser.id, { taskFilter: 'me' });
-          setActiveTab('tasks');
-          saveUserPreferences(currentUser.id, { activeTab: 'tasks' });
-          crossTabModalTimerRef.current = window.setTimeout(() => {
-            crossTabModalTimerRef.current = null;
-            openCreateTaskModal({
-              status: 'todo',
-              propertyId: null,
-              assignedTo: currentUser.id,
-              source: 'tasks',
-            });
-          }, 220);
+          openModalAfterTabSync(
+            'tasks',
+            () =>
+              openCreateTaskModal({
+                status: 'todo',
+                propertyId: null,
+                assignedTo: currentUser.id,
+                source: 'tasks',
+              }),
+            () => saveUserPreferences(currentUser.id, { taskFilter: 'me' })
+          );
           return;
         }
 
@@ -819,21 +843,11 @@ export const App: React.FC = () => {
 
       if (keyLower === 'q' && activeSprint) {
         e.preventDefault();
-        if (activeTab === 'tasks') {
-          clearCrossTabTimer();
-          setActiveTab('questions');
-          saveUserPreferences(currentUser.id, { activeTab: 'questions' });
-          crossTabModalTimerRef.current = window.setTimeout(() => {
-            crossTabModalTimerRef.current = null;
-            setVoiceQuestionDraft(null);
-            setEditingMeetingQuestion(null);
-            setIsQuestionModalOpen(true);
-          }, 220);
-          return;
-        }
-        setVoiceQuestionDraft(null);
-        setEditingMeetingQuestion(null);
-        setIsQuestionModalOpen(true);
+        openModalAfterTabSync('questions', () => {
+          setVoiceQuestionDraft(null);
+          setEditingMeetingQuestion(null);
+          setIsQuestionModalOpen(true);
+        });
       }
     };
 
@@ -854,7 +868,7 @@ export const App: React.FC = () => {
     isAdminPanelOpen,
     isSettingsOpen,
     isQuestionModalOpen,
-    clearCrossTabTimer,
+    openModalAfterTabSync,
     openCreateTaskModal,
   ]);
 
@@ -914,29 +928,37 @@ export const App: React.FC = () => {
     isSettingsOpen ||
     isQuestionModalOpen;
 
-  const handleVoiceDraftReady = useCallback((res: VoiceDraftResponse) => {
-    if (res.target_type === 'pending_task') {
-      setEditingPendingTask(null);
-      setVoiceQuickTaskDraft({ draft: res.draft, transcript: res.transcript });
-      setIsMeetingQuickModalOpen(true);
-      return;
-    }
+  const handleVoiceDraftReady = useCallback(
+    (res: VoiceDraftResponse) => {
+      if (res.target_type === 'pending_task') {
+        clearCrossTabTimer();
+        setEditingPendingTask(null);
+        setVoiceQuickTaskDraft({ draft: res.draft, transcript: res.transcript });
+        setIsMeetingQuickModalOpen(true);
+        return;
+      }
 
-    if (res.target_type === 'question') {
-      setEditingMeetingQuestion(null);
-      setVoiceQuestionDraft({ draft: res.draft, transcript: res.transcript });
-      setIsQuestionModalOpen(true);
-      return;
-    }
+      if (res.target_type === 'question') {
+        openModalAfterTabSync('questions', () => {
+          setEditingMeetingQuestion(null);
+          setVoiceQuestionDraft({ draft: res.draft, transcript: res.transcript });
+          setIsQuestionModalOpen(true);
+        });
+        return;
+      }
 
-    setEditingTask(null);
-    setTaskModalInitialStatus(res.draft.status || 'todo');
-    setTaskModalInitialPropertyId(null);
-    setTaskModalInitialAssignedTo(undefined);
-    setTaskModalCreationSource('tasks');
-    setVoiceTaskDraft({ draft: res.draft, transcript: res.transcript });
-    setIsTaskModalOpen(true);
-  }, []);
+      openModalAfterTabSync('tasks', () => {
+        setEditingTask(null);
+        setTaskModalInitialStatus(res.draft.status || 'todo');
+        setTaskModalInitialPropertyId(null);
+        setTaskModalInitialAssignedTo(undefined);
+        setTaskModalCreationSource('tasks');
+        setVoiceTaskDraft({ draft: res.draft, transcript: res.transcript });
+        setIsTaskModalOpen(true);
+      });
+    },
+    [clearCrossTabTimer, openModalAfterTabSync]
+  );
 
   const voiceAssistant = useVoiceAssistant({
     enabled: canUseVoiceAssistant,
