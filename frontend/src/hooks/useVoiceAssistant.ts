@@ -74,9 +74,31 @@ function isIOSWebKit(): boolean {
   );
 }
 
+function isAndroidDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+function isDesktopSafari(): boolean {
+  if (typeof navigator === 'undefined' || isIOSWebKit()) return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /Safari/i.test(ua) &&
+    !/Chrome|Chromium|CriOS|Firefox|FxiOS|Edg|OPR|Android/i.test(ua)
+  );
+}
+
 function isFirefoxDesktop(): boolean {
   if (typeof navigator === 'undefined' || isIOSWebKit()) return false;
   return /Firefox\//i.test(navigator.userAgent || '');
+}
+
+/**
+ * Desktop Chrome/Edge/Firefox peuvent exécuter SpeechRecognition + MediaRecorder simultanément.
+ * Safari (iOS/macOS) et Android bloquent le micro en accès exclusif si les deux pipelines s'ouvrent ensemble.
+ */
+function supportsSimultaneousCapture(): boolean {
+  return !isIOSWebKit() && !isDesktopSafari() && !isAndroidDevice();
 }
 
 function getSupportedAudioMimeType(): string {
@@ -118,6 +140,17 @@ function createAudioRecorder(stream: MediaStream, mimeType: string): MediaRecord
   return new MediaRecorder(stream);
 }
 
+function startRecorderWithPlatformTimeslice(recorder: MediaRecorder, preferredMime: string): void {
+  const actualContainer = (recorder.mimeType || preferredMime || '').toLowerCase();
+  const useTimeslice =
+    !isIOSWebKit() && !actualContainer.includes('mp4') && !actualContainer.includes('aac');
+  if (useTimeslice) {
+    recorder.start(250);
+  } else {
+    recorder.start();
+  }
+}
+
 interface UseVoiceAssistantOptions {
   enabled: boolean;
   aiAvailable: boolean;
@@ -130,11 +163,13 @@ interface UseVoiceAssistantOptions {
 }
 
 /**
- * Assistant vocal hybride haute vitesse :
- * 1) Utilise Web Speech API en temps réel en priorité (retour visuel instantané + envoi texte ~1 s).
- * 2) Protège contre les blocages Safari iOS (continuous=false sur iOS, aucun setTimeout bloquant
- *    avant getUserMedia/start, conteneur MP4 intact sans timeslice) et bascule sur MediaRecorder 24 kbps.
- * Raccourci Push-to-Talk : keydown 'M' démarre, keyup 'M' arrête et envoie.
+ * Assistant vocal hybride à enregistrement simultané (texte + audio secours) :
+ * - Desktop (Chrome, Edge, Firefox) : lance SpeechRecognition + MediaRecorder en parallèle.
+ *   À l'arrêt : si le texte n'est pas vide -> l'audio est supprimé et seul le texte est envoyé (~1 s).
+ *   Si le texte est vide -> le flux audio déjà enregistré est immédiatement envoyé au serveur.
+ * - Safari iOS (accès micro exclusif + bug WebKit #317741 sur 2e dictée) : 1er essai via
+ *   SpeechRecognition rapide, puis bascule automatique directe sur MediaRecorder dès le 2e essai.
+ * - Raccourci Push-to-Talk : keydown 'M' démarre, keyup 'M' arrête et envoie.
  */
 export function useVoiceAssistant({
   enabled,
@@ -155,25 +190,23 @@ export function useVoiceAssistant({
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const preferredMimeRef = useRef<string>('');
   const chunksRef = useRef<Blob[]>([]);
   const recorderStopFallbackRef = useRef<number | null>(null);
+  const backupStartingRef = useRef(false);
+  const backupCancelPendingRef = useRef(false);
 
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const speechTranscriptRef = useRef('');
   const speechUnsupportedRef = useRef(false);
   const preferAudioNextTapRef = useRef(false);
-  const iosSpeechUsedRef = useRef(false);
-  const iosSpeechRetryFailedRef = useRef(false);
-  const speechRetryTimerRef = useRef<number | null>(null);
+  const iosSpeechConsumedRef = useRef(false);
   const firefoxModelReadyRef = useRef<boolean | null>(null);
   const speechStoppingRef = useRef(false);
   const speechStartedRef = useRef(false);
-  const speechAudioSignalRef = useRef(false);
-  const speechLastErrorRef = useRef('');
   const speechFlushTimerRef = useRef<number | null>(null);
   const speechStartWatchdogRef = useRef<number | null>(null);
   const speechCooldownUntilRef = useRef<number>(0);
-  const speechShouldFallbackToAudioRef = useRef(false);
 
   const activeSourceRef = useRef<'key' | 'button'>('key');
   const startedAtRef = useRef<number>(0);
@@ -208,7 +241,7 @@ export function useVoiceAssistant({
     setSpeechBlocked(
       speechUnsupportedRef.current ||
         preferAudioNextTapRef.current ||
-        (isIOSWebKit() && iosSpeechRetryFailedRef.current) ||
+        (isIOSWebKit() && iosSpeechConsumedRef.current) ||
         (isFirefoxDesktop() && firefoxModelReadyRef.current === false)
     );
   }, []);
@@ -228,7 +261,6 @@ export function useVoiceAssistant({
       });
       const isReady = status === 'available' || status === true;
       firefoxModelReadyRef.current = isReady;
-      // Si le modèle local vient de finir son téléchargement, réautoriser SpeechRecognition
       if (isReady && prevReady === false) {
         speechUnsupportedRef.current = false;
       }
@@ -264,10 +296,6 @@ export function useVoiceAssistant({
       window.clearTimeout(speechStartWatchdogRef.current);
       speechStartWatchdogRef.current = null;
     }
-    if (speechRetryTimerRef.current !== null) {
-      window.clearTimeout(speechRetryTimerRef.current);
-      speechRetryTimerRef.current = null;
-    }
   }, []);
 
   const clearRecorderStopFallback = useCallback(() => {
@@ -300,10 +328,7 @@ export function useVoiceAssistant({
     const rec = speechRecRef.current;
     speechRecRef.current = null;
     speechStoppingRef.current = false;
-    speechShouldFallbackToAudioRef.current = false;
     speechStartedRef.current = false;
-    speechAudioSignalRef.current = false;
-    speechLastErrorRef.current = '';
     if (rec) {
       detachSpeechHandlers(rec);
       try {
@@ -317,9 +342,24 @@ export function useVoiceAssistant({
 
   const resetToIdle = useCallback(() => {
     stopTimer();
+    backupCancelPendingRef.current = true;
+    backupStartingRef.current = false;
     releaseStream();
     teardownSpeech();
+    const rec = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
+    if (rec) {
+      rec.ondataavailable = null;
+      rec.onerror = null;
+      rec.onstop = null;
+      if (rec.state !== 'inactive') {
+        try {
+          rec.stop();
+        } catch {
+          // Ignorer
+        }
+      }
+    }
     chunksRef.current = [];
     speechTranscriptRef.current = '';
     isStartingRef.current = false;
@@ -411,29 +451,59 @@ export function useVoiceAssistant({
   const stopRecorderSafely = useCallback(
     (recorder: MediaRecorder, shouldDiscard: boolean) => {
       discardOnStopRef.current = shouldDiscard;
+      backupCancelPendingRef.current = shouldDiscard;
       stopTimer();
       activeKeyHeldRef.current = false;
-      if (!shouldDiscard) {
-        setElapsedSeconds(0);
-        setRecordingSource(null);
-      }
 
-      if (recorder.state === 'inactive') {
-        releaseStream();
-        if (shouldDiscard) {
-          resetToIdle();
+      if (shouldDiscard) {
+        recorder.ondataavailable = null;
+        recorder.onerror = null;
+        recorder.onstop = null;
+        chunksRef.current = [];
+        mediaRecorderRef.current = null;
+        if (recorder.state !== 'inactive') {
+          try {
+            recorder.stop();
+          } catch {
+            // Ignorer
+          }
         }
+        releaseStream();
         return;
       }
 
+      setElapsedSeconds(0);
+      setRecordingSource(null);
+
+      if (recorder.state === 'inactive') {
+        const fallbackMime = isIOSWebKit() ? 'audio/mp4' : 'audio/webm';
+        const actualMime = recorder.mimeType || preferredMimeRef.current || fallbackMime;
+        const collected = chunksRef.current;
+        chunksRef.current = [];
+        mediaRecorderRef.current = null;
+        releaseStream();
+        const audioBlob = new Blob(collected, { type: actualMime });
+        void submitAudioBlob(audioBlob, actualMime);
+        return;
+      }
+
+      setCaptureMode('audio');
+      updateVoiceState('analyzing');
       clearRecorderStopFallback();
       recorderStopFallbackRef.current = window.setTimeout(() => {
         recorderStopFallbackRef.current = null;
         if (mediaRecorderRef.current === recorder) {
-          mediaRecorderRef.current = null;
+          const fallbackMime = isIOSWebKit() ? 'audio/mp4' : 'audio/webm';
+          const actualMime = recorder.mimeType || preferredMimeRef.current || fallbackMime;
+          const collected = chunksRef.current;
           chunksRef.current = [];
+          mediaRecorderRef.current = null;
           releaseStream();
-          resetToIdle();
+          if (collected.length > 0) {
+            void submitAudioBlob(new Blob(collected, { type: actualMime }), actualMime);
+          } else {
+            resetToIdle();
+          }
         }
       }, RECORDER_STOP_FAILSAFE_MS);
 
@@ -444,8 +514,133 @@ export function useVoiceAssistant({
         resetToIdle();
       }
     },
-    [clearRecorderStopFallback, releaseStream, resetToIdle, stopTimer]
+    [
+      clearRecorderStopFallback,
+      releaseStream,
+      resetToIdle,
+      stopTimer,
+      submitAudioBlob,
+      updateVoiceState,
+    ]
   );
+
+  const discardBackupMediaRecorder = useCallback(() => {
+    backupCancelPendingRef.current = true;
+    backupStartingRef.current = false;
+    chunksRef.current = [];
+    const rec = mediaRecorderRef.current;
+    if (rec) {
+      stopRecorderSafely(rec, true);
+    } else {
+      releaseStream();
+    }
+  }, [releaseStream, stopRecorderSafely]);
+
+  const attachAndStartRecorder = useCallback(
+    (stream: MediaStream, isDualBackup: boolean) => {
+      const preferredMime = getSupportedAudioMimeType();
+      preferredMimeRef.current = preferredMime;
+      const recorder = createAudioRecorder(stream, preferredMime);
+
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+      chunksRef.current = [];
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data && event.data.size > 0 && !discardOnStopRef.current) {
+          chunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onerror = () => {
+        if (mediaRecorderRef.current !== recorder) return;
+        mediaRecorderRef.current = null;
+        chunksRef.current = [];
+        releaseStream();
+        if (!isDualBackup && !speechRecRef.current) {
+          resetToIdle();
+          onErrorRef.current("Erreur pendant l'enregistrement audio.");
+        }
+      };
+
+      recorder.onstop = () => {
+        clearRecorderStopFallback();
+        const shouldDiscard = discardOnStopRef.current;
+        const fallbackDefaultMime = isIOSWebKit() ? 'audio/mp4' : 'audio/webm';
+        const actualMime = recorder.mimeType || preferredMime || fallbackDefaultMime;
+        const collected = chunksRef.current;
+        chunksRef.current = [];
+        mediaRecorderRef.current = null;
+        releaseStream();
+
+        if (shouldDiscard) {
+          if (!speechRecRef.current && voiceStateRef.current === 'recording') {
+            resetToIdle();
+          }
+          return;
+        }
+
+        stopTimer();
+        const audioBlob = new Blob(collected, { type: actualMime });
+        void submitAudioBlob(audioBlob, actualMime);
+      };
+
+      startRecorderWithPlatformTimeslice(recorder, preferredMime);
+    },
+    [clearRecorderStopFallback, releaseStream, resetToIdle, stopTimer, submitAudioBlob]
+  );
+
+  /**
+   * Lance le MediaRecorder secondaire en parallèle de SpeechRecognition (Chrome / Edge / Firefox Desktop)
+   * dès l'interaction utilisateur, pour disposer immédiatement du flux audio si la dictée texte échoue.
+   */
+  const startDualBackupRecorder = useCallback(async () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function' ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      return;
+    }
+
+    backupStartingRef.current = true;
+    backupCancelPendingRef.current = false;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      backupStartingRef.current = false;
+
+      if (
+        backupCancelPendingRef.current ||
+        (voiceStateRef.current !== 'recording' && !speechStoppingRef.current)
+      ) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      attachAndStartRecorder(stream, true);
+    } catch (err: any) {
+      backupStartingRef.current = false;
+      // Si SpeechRecognition a déjà été coupé entre-temps, ne jamais laisser la UI bloquée en enregistrement vide
+      if (!speechRecRef.current && voiceStateRef.current === 'recording' && !speechStoppingRef.current) {
+        resetToIdle();
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          onErrorRef.current(
+            'Accès au microphone refusé. Autorisez le micro dans votre navigateur.'
+          );
+        } else {
+          onErrorRef.current("Impossible d'accéder au microphone.");
+        }
+      }
+    }
+  }, [attachAndStartRecorder, resetToIdle]);
 
   const startMediaRecorder = useCallback(
     async (source: 'key' | 'button', fromSpeechFallback = false) => {
@@ -468,9 +663,10 @@ export function useVoiceAssistant({
       activeSourceRef.current = source;
       activeKeyHeldRef.current = source === 'key';
       discardOnStopRef.current = false;
+      backupCancelPendingRef.current = false;
 
       try {
-        // Appelé de façon synchrone avant tout await pour préserver le geste utilisateur Safari
+        // Appel synchrone avant tout await pour préserver l'activation utilisateur Safari/Firefox
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: true,
@@ -498,12 +694,7 @@ export function useVoiceAssistant({
           return;
         }
 
-        const preferredMime = getSupportedAudioMimeType();
-        const recorder = createAudioRecorder(stream, preferredMime);
-
-        mediaStreamRef.current = stream;
-        mediaRecorderRef.current = recorder;
-        chunksRef.current = [];
+        attachAndStartRecorder(stream, false);
         startedAtRef.current = Date.now();
         setElapsedSeconds(0);
         setLiveTranscript('');
@@ -511,48 +702,6 @@ export function useVoiceAssistant({
         setRecordingSource(source);
         updateVoiceState('recording');
 
-        recorder.ondataavailable = (event: BlobEvent) => {
-          if (event.data && event.data.size > 0) {
-            chunksRef.current.push(event.data);
-          }
-        };
-
-        recorder.onerror = () => {
-          resetToIdle();
-          onErrorRef.current("Erreur pendant l'enregistrement audio.");
-        };
-
-        recorder.onstop = () => {
-          clearRecorderStopFallback();
-          const shouldDiscard = discardOnStopRef.current;
-          const fallbackDefaultMime = isIOSWebKit() ? 'audio/mp4' : 'audio/webm';
-          const actualMime = recorder.mimeType || preferredMime || fallbackDefaultMime;
-          const collected = chunksRef.current;
-          chunksRef.current = [];
-          mediaRecorderRef.current = null;
-          releaseStream();
-          stopTimer();
-
-          if (shouldDiscard) {
-            resetToIdle();
-            return;
-          }
-
-          const audioBlob = new Blob(collected, { type: actualMime });
-          void submitAudioBlob(audioBlob, actualMime);
-        };
-
-        // Firefox nécessite un timeslice (250 ms) pour ne pas émettre de Blob vide à stop(), tandis que MP4/AAC Safari doit rester d'un seul tenant
-        const actualContainer = (recorder.mimeType || preferredMime || '').toLowerCase();
-        const useTimeslice =
-          !isIOSWebKit() &&
-          !actualContainer.includes('mp4') &&
-          !actualContainer.includes('aac');
-        if (useTimeslice) {
-          recorder.start(250);
-        } else {
-          recorder.start();
-        }
         startTimerLoop(() => {
           if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
             stopRecorderSafely(mediaRecorderRef.current, false);
@@ -562,7 +711,6 @@ export function useVoiceAssistant({
         resetToIdle();
         if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
           if (fromSpeechFallback) {
-            // Un fallback asynchrone hors geste utilisateur perd l'activation : armer le mode audio au prochain appui (ou session Firefox)
             if (isFirefoxDesktop()) {
               speechUnsupportedRef.current = true;
             } else {
@@ -587,13 +735,10 @@ export function useVoiceAssistant({
       }
     },
     [
-      clearRecorderStopFallback,
-      releaseStream,
+      attachAndStartRecorder,
       resetToIdle,
       startTimerLoop,
       stopRecorderSafely,
-      stopTimer,
-      submitAudioBlob,
       syncSpeechFallbackIndicator,
       updateVoiceState,
     ]
@@ -605,16 +750,11 @@ export function useVoiceAssistant({
       const shouldDiscard = discardOnStopRef.current;
       const text = speechTranscriptRef.current.trim();
       const elapsedMs = Date.now() - startedAtRef.current;
-      const hadAudioSignal = speechAudioSignalRef.current;
-      const lastError = speechLastErrorRef.current;
       const source = activeSourceRef.current;
       const rec = speechRecRef.current;
       speechRecRef.current = null;
       speechStoppingRef.current = false;
-      speechShouldFallbackToAudioRef.current = false;
       speechStartedRef.current = false;
-      speechAudioSignalRef.current = false;
-      speechLastErrorRef.current = '';
 
       if (rec) {
         detachSpeechHandlers(rec);
@@ -634,53 +774,58 @@ export function useVoiceAssistant({
       activeKeyHeldRef.current = false;
 
       if (shouldDiscard) {
+        discardBackupMediaRecorder();
         resetToIdle();
         return;
       }
 
-      if (text.length < 2) {
-        resetToIdle();
-        if (isFirefoxDesktop() && elapsedMs >= 700) {
+      // Texte non vide : on supprime immédiatement l'audio et on envoie le texte rapide
+      if (text.length >= 2) {
+        discardBackupMediaRecorder();
+        speechTranscriptRef.current = '';
+        setLiveTranscript(text);
+        void sendDraftRequest({ transcriptText: text }, 'speech');
+        return;
+      }
+
+      // Texte vide : si un enregistrement audio simultané est actif, on l'envoie immédiatement au serveur
+      const backupRecorder = mediaRecorderRef.current;
+      if (backupRecorder) {
+        speechTranscriptRef.current = '';
+        setLiveTranscript('');
+        stopRecorderSafely(backupRecorder, false);
+        return;
+      }
+
+      discardBackupMediaRecorder();
+      resetToIdle();
+
+      if (elapsedMs >= 700 && (isIOSWebKit() || isFirefoxDesktop() || isDesktopSafari())) {
+        if (isFirefoxDesktop()) {
           speechUnsupportedRef.current = true;
-          syncSpeechFallbackIndicator();
-          onInfoRef.current?.(
-            'Reconnaissance locale Firefox inactive — mode audio activé pour les prochains enregistrements.'
-          );
-          return;
-        }
-
-        const shouldSwitchToAudio =
-          elapsedMs >= 700 && (isIOSWebKit() || !hadAudioSignal || lastError !== '');
-
-        if (shouldSwitchToAudio) {
-          if (isIOSWebKit() && iosSpeechUsedRef.current) {
-            iosSpeechRetryFailedRef.current = true;
-          }
+        } else {
           preferAudioNextTapRef.current = true;
-          syncSpeechFallbackIndicator();
-          onInfoRef.current?.(
-            'Dictée en direct muette — appuyez sur le micro pour enregistrer en audio.'
-          );
-          return;
         }
-
+        syncSpeechFallbackIndicator();
         onInfoRef.current?.(
-          source === 'button'
-            ? 'Aucune parole détectée — parlez juste après avoir appuyé sur le micro.'
-            : 'Aucune parole détectée — maintenez M pendant que vous parlez.'
+          'Dictée en direct muette — appuyez sur le micro pour enregistrer en audio.'
         );
         return;
       }
 
-      speechTranscriptRef.current = '';
-      setLiveTranscript(text);
-      void sendDraftRequest({ transcriptText: text }, 'speech');
+      onInfoRef.current?.(
+        source === 'button'
+          ? 'Aucune parole détectée — parlez juste après avoir appuyé sur le micro.'
+          : 'Aucune parole détectée — maintenez M pendant que vous parlez.'
+      );
     },
     [
       clearSpeechTimers,
       detachSpeechHandlers,
+      discardBackupMediaRecorder,
       resetToIdle,
       sendDraftRequest,
+      stopRecorderSafely,
       stopTimer,
       syncSpeechFallbackIndicator,
     ]
@@ -695,20 +840,13 @@ export function useVoiceAssistant({
     const minMs =
       activeSourceRef.current === 'button' ? MIN_BUTTON_RECORDING_MS : MIN_KEY_RECORDING_MS;
 
-    // Mode transcription temps réel (Web Speech API)
-    if (speechRecRef.current || speechRetryTimerRef.current !== null) {
+    // Si SpeechRecognition est actif (mode direct ou mode simultané)
+    if (speechRecRef.current) {
       if (speechStoppingRef.current) return;
       const durationMs = Date.now() - startedAtRef.current;
-      if (speechRetryTimerRef.current !== null && !speechRecRef.current) {
-        teardownSpeech();
-        resetToIdle();
-        onInfoRef.current?.(
-          'Dictée en direct indisponible — mode audio prêt, appuyez de nouveau.'
-        );
-        return;
-      }
       if (durationMs < minMs && speechTranscriptRef.current.trim() === '') {
         discardOnStopRef.current = true;
+        discardBackupMediaRecorder();
         teardownSpeech();
         resetToIdle();
         onInfoRef.current?.(
@@ -725,28 +863,31 @@ export function useVoiceAssistant({
       stopTimer();
       clearSpeechTimers();
 
-      const activeRec = speechRecRef.current;
-      if (!activeRec) {
-        finalizeSpeechStop(true);
-        return;
+      // Si le texte est déjà capté, on peut libérer immédiatement l'audio en parallèle
+      if (speechTranscriptRef.current.trim().length >= 2) {
+        discardBackupMediaRecorder();
       }
+
       try {
-        activeRec.stop();
+        speechRecRef.current.stop();
       } catch {
         finalizeSpeechStop(true);
         return;
       }
 
-      const flushWaitMs = speechTranscriptRef.current.trim() === '' ? 900 : 450;
+      // Attendre au maximum 450 ms (texte déjà reçu) ou 550 ms si le backup audio est déjà prêt
+      const hasBackup = !!mediaRecorderRef.current;
+      const flushWaitMs = speechTranscriptRef.current.trim() !== '' ? 450 : hasBackup ? 550 : 900;
       speechFlushTimerRef.current = window.setTimeout(() => {
         finalizeSpeechStop(true);
       }, flushWaitMs);
       return;
     }
 
-    // Mode MediaRecorder audio
+    // Sinon : seul MediaRecorder est actif (fallback ou mode audio pur)
     const recorder = mediaRecorderRef.current;
     if (!recorder || recorder.state === 'inactive') {
+      discardBackupMediaRecorder();
       resetToIdle();
       return;
     }
@@ -754,6 +895,7 @@ export function useVoiceAssistant({
     const durationMs = Date.now() - startedAtRef.current;
     if (durationMs < minMs) {
       stopRecorderSafely(recorder, true);
+      resetToIdle();
       onInfoRef.current?.(
         activeSourceRef.current === 'key'
           ? 'Enregistrement trop court — maintenez M pendant que vous parlez, ou cliquez sur le micro.'
@@ -765,6 +907,7 @@ export function useVoiceAssistant({
     stopRecorderSafely(recorder, false);
   }, [
     clearSpeechTimers,
+    discardBackupMediaRecorder,
     finalizeSpeechStop,
     resetToIdle,
     stopRecorderSafely,
@@ -783,24 +926,20 @@ export function useVoiceAssistant({
 
     if (isStartingRef.current) {
       cancelPendingRef.current = true;
+      backupCancelPendingRef.current = true;
       return;
     }
 
-    if (speechRecRef.current) {
+    if (speechRecRef.current || mediaRecorderRef.current) {
       discardOnStopRef.current = true;
+      discardBackupMediaRecorder();
       teardownSpeech();
       resetToIdle();
       return;
     }
 
-    const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      stopRecorderSafely(recorder, true);
-      return;
-    }
-
     resetToIdle();
-  }, [resetToIdle, stopRecorderSafely, teardownSpeech]);
+  }, [discardBackupMediaRecorder, resetToIdle, teardownSpeech]);
 
   const startRecording = useCallback(
     async (source: 'key' | 'button') => {
@@ -819,9 +958,10 @@ export function useVoiceAssistant({
 
       const iosDevice = isIOSWebKit();
       const firefoxDesktop = isFirefoxDesktop();
-      // Sur iOS WebKit, la 2e session tente d'abord SpeechRecognition avec préchauffage getUserMedia ; si cela échoue, bascule audio
-      const iosRetryBlocked = iosDevice && iosSpeechRetryFailedRef.current;
-      // Sur Firefox Desktop, n'utiliser SpeechRecognition que si le modèle local fr-FR est réellement prêt
+      const dualCapture = supportsSimultaneousCapture();
+      // Sur iOS WebKit, la 2e session webkitSpeechRecognition reste bloquée par WebKit (#317741) jusqu'au rechargement
+      const iosSecondSessionBlocked = iosDevice && iosSpeechConsumedRef.current;
+      // Sur Firefox Desktop, si le modèle local n'est pas prêt, éviter la fenêtre de téléchargement bloquante
       const firefoxModelBlocked = firefoxDesktop && firefoxModelReadyRef.current === false;
 
       if (firefoxDesktop) {
@@ -832,227 +972,188 @@ export function useVoiceAssistant({
       const SpeechCtor =
         !speechUnsupportedRef.current &&
         !preferAudioThisTap &&
-        !iosRetryBlocked &&
+        !iosSecondSessionBlocked &&
         !firefoxModelBlocked
           ? getSpeechRecognitionCtor()
           : null;
       const inSpeechCooldown = Date.now() < speechCooldownUntilRef.current;
 
       if (SpeechCtor && !inSpeechCooldown) {
-        const launchSpeechAttempt = (retryAttempt: number): boolean => {
-          try {
-            const rec = new SpeechCtor();
-            rec.lang = 'fr-FR';
-            rec.continuous = !iosDevice;
-            rec.interimResults = true;
-            rec.maxAlternatives = 1;
-            if (firefoxDesktop && 'processLocally' in rec) {
-              rec.processLocally = true;
-            }
-
-            speechRecRef.current = rec;
-            speechTranscriptRef.current = '';
-            speechStoppingRef.current = false;
-            speechShouldFallbackToAudioRef.current = false;
-            speechStartedRef.current = false;
-            speechAudioSignalRef.current = false;
-            speechLastErrorRef.current = '';
-            activeSourceRef.current = source;
-            discardOnStopRef.current = false;
-            activeKeyHeldRef.current = source === 'key';
-            if (retryAttempt === 0) {
-              startedAtRef.current = Date.now();
-              setElapsedSeconds(0);
-              setLiveTranscript('');
-              setCaptureMode('speech');
-              setRecordingSource(source);
-              updateVoiceState('recording');
-            }
-
-            const clearWatchdog = () => {
-              if (speechStartWatchdogRef.current !== null) {
-                window.clearTimeout(speechStartWatchdogRef.current);
-                speechStartWatchdogRef.current = null;
-              }
-            };
-
-            const switchToAudioFallback = (permanentUnsupported: boolean) => {
-              if (permanentUnsupported) {
-                speechUnsupportedRef.current = true;
-              }
-              if (iosDevice && (retryAttempt > 0 || iosSpeechUsedRef.current)) {
-                iosSpeechRetryFailedRef.current = true;
-              }
-              syncSpeechFallbackIndicator();
-              speechShouldFallbackToAudioRef.current = true;
-              teardownSpeech();
-              stopTimer();
-              void startMediaRecorder(activeSourceRef.current, true);
-            };
-
-            const scheduleSingleIOSRetryOrFallback = () => {
-              const canRetryOnIOS =
-                iosDevice &&
-                retryAttempt === 0 &&
-                !speechStoppingRef.current &&
-                voiceStateRef.current === 'recording' &&
-                Date.now() - startedAtRef.current < 1_500;
-
-              if (!canRetryOnIOS) {
-                switchToAudioFallback(firefoxDesktop);
-                return;
-              }
-
-              teardownSpeech();
-              speechRetryTimerRef.current = window.setTimeout(() => {
-                speechRetryTimerRef.current = null;
-                if (voiceStateRef.current === 'recording' && !speechStoppingRef.current) {
-                  const ok = launchSpeechAttempt(1);
-                  if (!ok) {
-                    iosSpeechRetryFailedRef.current = true;
-                    syncSpeechFallbackIndicator();
-                    stopTimer();
-                    void startMediaRecorder(activeSourceRef.current, true);
-                  }
-                }
-              }, 350);
-            };
-
-            const markAudioActive = () => {
-              if (speechRecRef.current !== rec) return;
-              speechStartedRef.current = true;
-              speechAudioSignalRef.current = true;
-              clearWatchdog();
-            };
-
-            rec.onstart = () => {
-              if (speechRecRef.current !== rec) return;
-              speechStartedRef.current = true;
-              clearWatchdog();
-            };
-
-            rec.onaudiostart = markAudioActive;
-            rec.onsoundstart = markAudioActive;
-            rec.onspeechstart = markAudioActive;
-
-            rec.onresult = (event: SpeechRecognitionEventLike) => {
-              if (speechRecRef.current !== rec) return;
-              markAudioActive();
-              const parts: string[] = [];
-              for (let i = 0; i < event.results.length; i++) {
-                const item = event.results[i];
-                const chunk = item?.[0]?.transcript?.trim();
-                if (chunk) {
-                  parts.push(chunk);
-                }
-              }
-              const combined = parts.join(' ').trim();
-              speechTranscriptRef.current = combined;
-              setLiveTranscript(combined);
-            };
-
-            rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
-              if (speechRecRef.current !== rec) return;
-              const errType = event?.error || '';
-              speechLastErrorRef.current = errType;
-
-              if (errType === 'aborted' && discardOnStopRef.current) {
-                return;
-              }
-              if (errType === 'not-allowed' || errType === 'permission-denied') {
-                teardownSpeech();
-                resetToIdle();
-                onErrorRef.current(
-                  'Accès au microphone refusé. Autorisez le micro dans votre navigateur.'
-                );
-                return;
-              }
-              if (
-                errType === 'network' ||
-                errType === 'service-not-allowed' ||
-                errType === 'language-not-supported' ||
-                errType === 'audio-capture' ||
-                errType === 'aborted' ||
-                errType === 'no-speech'
-              ) {
-                const hasNoText = speechTranscriptRef.current.trim() === '';
-                if (
-                  hasNoText &&
-                  voiceStateRef.current === 'recording' &&
-                  !speechStoppingRef.current
-                ) {
-                  if (
-                    firefoxDesktop ||
-                    errType === 'service-not-allowed' ||
-                    errType === 'language-not-supported'
-                  ) {
-                    switchToAudioFallback(true);
-                  } else {
-                    scheduleSingleIOSRetryOrFallback();
-                  }
-                }
-              }
-            };
-
-            rec.onend = () => {
-              if (speechRecRef.current !== rec) return;
-              speechCooldownUntilRef.current = Date.now() + SPEECH_REOPEN_COOLDOWN_MS;
-
-              if (speechShouldFallbackToAudioRef.current) {
-                return;
-              }
-              if (speechStoppingRef.current) {
-                finalizeSpeechStop(false);
-                return;
-              }
-
-              if (voiceStateRef.current === 'recording') {
-                if (speechTranscriptRef.current.trim() !== '') {
-                  speechStoppingRef.current = true;
-                  finalizeSpeechStop(false);
-                } else {
-                  scheduleSingleIOSRetryOrFallback();
-                }
-              }
-            };
-
-            // Lancement strictement synchrone dans le geste utilisateur (aucun await préalable)
-            rec.start();
-            if (iosDevice) {
-              iosSpeechUsedRef.current = true;
-            }
-            if (retryAttempt === 0) {
-              startTimerLoop(() => stopRecordingAndSend());
-            }
-
-            speechStartWatchdogRef.current = window.setTimeout(() => {
-              speechStartWatchdogRef.current = null;
-              if (
-                speechRecRef.current === rec &&
-                voiceStateRef.current === 'recording' &&
-                !speechStoppingRef.current &&
-                !speechStartedRef.current &&
-                speechTranscriptRef.current.trim() === ''
-              ) {
-                switchToAudioFallback(firefoxDesktop);
-              }
-            }, SPEECH_STARTUP_WATCHDOG_MS);
-            return true;
-          } catch {
-            if (firefoxDesktop) {
-              speechUnsupportedRef.current = true;
-            }
-            if (iosDevice && (retryAttempt > 0 || iosSpeechUsedRef.current)) {
-              iosSpeechRetryFailedRef.current = true;
-            }
-            syncSpeechFallbackIndicator();
-            teardownSpeech();
-            return false;
+        try {
+          const rec = new SpeechCtor();
+          rec.lang = 'fr-FR';
+          rec.continuous = !iosDevice;
+          rec.interimResults = true;
+          rec.maxAlternatives = 1;
+          if (firefoxDesktop && 'processLocally' in rec) {
+            rec.processLocally = true;
           }
-        };
 
-        if (launchSpeechAttempt(0)) {
+          speechRecRef.current = rec;
+          speechTranscriptRef.current = '';
+          speechStoppingRef.current = false;
+          speechStartedRef.current = false;
+          activeSourceRef.current = source;
+          discardOnStopRef.current = false;
+          activeKeyHeldRef.current = source === 'key';
+          startedAtRef.current = Date.now();
+          setElapsedSeconds(0);
+          setLiveTranscript('');
+          setCaptureMode('speech');
+          setRecordingSource(source);
+          updateVoiceState('recording');
+
+          const clearWatchdog = () => {
+            if (speechStartWatchdogRef.current !== null) {
+              window.clearTimeout(speechStartWatchdogRef.current);
+              speechStartWatchdogRef.current = null;
+            }
+          };
+
+          const handleMidSessionSpeechFailure = (permanentUnsupported: boolean) => {
+            if (permanentUnsupported) {
+              speechUnsupportedRef.current = true;
+              syncSpeechFallbackIndicator();
+            }
+            teardownSpeech();
+
+            // En mode simultané (Desktop Chrome/Firefox), MediaRecorder tourne déjà en arrière-plan sans coupure !
+            if (mediaRecorderRef.current || backupStartingRef.current) {
+              setCaptureMode('audio');
+              return;
+            }
+
+            stopTimer();
+            void startMediaRecorder(activeSourceRef.current, true);
+          };
+
+          const markAudioActive = () => {
+            if (speechRecRef.current !== rec) return;
+            speechStartedRef.current = true;
+            clearWatchdog();
+          };
+
+          rec.onstart = () => {
+            if (speechRecRef.current !== rec) return;
+            speechStartedRef.current = true;
+            clearWatchdog();
+          };
+
+          rec.onaudiostart = markAudioActive;
+          rec.onsoundstart = markAudioActive;
+          rec.onspeechstart = markAudioActive;
+
+          rec.onresult = (event: SpeechRecognitionEventLike) => {
+            if (speechRecRef.current !== rec) return;
+            markAudioActive();
+            const parts: string[] = [];
+            for (let i = 0; i < event.results.length; i++) {
+              const item = event.results[i];
+              const chunk = item?.[0]?.transcript?.trim();
+              if (chunk) {
+                parts.push(chunk);
+              }
+            }
+            const combined = parts.join(' ').trim();
+            speechTranscriptRef.current = combined;
+            setLiveTranscript(combined);
+          };
+
+          rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
+            if (speechRecRef.current !== rec) return;
+            const errType = event?.error || '';
+
+            if (errType === 'aborted' && discardOnStopRef.current) {
+              return;
+            }
+            if (errType === 'not-allowed' || errType === 'permission-denied') {
+              if (mediaRecorderRef.current || backupStartingRef.current) {
+                handleMidSessionSpeechFailure(true);
+                return;
+              }
+              discardBackupMediaRecorder();
+              teardownSpeech();
+              resetToIdle();
+              onErrorRef.current(
+                'Accès au microphone refusé. Autorisez le micro dans votre navigateur.'
+              );
+              return;
+            }
+            if (
+              errType === 'network' ||
+              errType === 'service-not-allowed' ||
+              errType === 'language-not-supported' ||
+              errType === 'audio-capture' ||
+              errType === 'aborted' ||
+              errType === 'no-speech'
+            ) {
+              const hasNoText = speechTranscriptRef.current.trim() === '';
+              if (
+                hasNoText &&
+                voiceStateRef.current === 'recording' &&
+                !speechStoppingRef.current
+              ) {
+                const isPermanent =
+                  firefoxDesktop ||
+                  errType === 'service-not-allowed' ||
+                  errType === 'language-not-supported';
+                handleMidSessionSpeechFailure(isPermanent);
+              }
+            }
+          };
+
+          rec.onend = () => {
+            if (speechRecRef.current !== rec) return;
+            speechCooldownUntilRef.current = Date.now() + SPEECH_REOPEN_COOLDOWN_MS;
+
+            if (speechStoppingRef.current) {
+              finalizeSpeechStop(false);
+              return;
+            }
+
+            if (voiceStateRef.current === 'recording') {
+              if (speechTranscriptRef.current.trim() !== '') {
+                speechStoppingRef.current = true;
+                finalizeSpeechStop(false);
+              } else {
+                handleMidSessionSpeechFailure(firefoxDesktop);
+              }
+            }
+          };
+
+          // 1) Démarrer SpeechRecognition de façon synchrone dans le geste utilisateur
+          rec.start();
+          if (iosDevice) {
+            iosSpeechConsumedRef.current = true;
+            syncSpeechFallbackIndicator();
+          }
+          startTimerLoop(() => stopRecordingAndSend());
+
+          // 2) Sur Desktop (Chrome/Edge/Firefox), démarrer MediaRecorder simultanément dès ce même geste
+          if (dualCapture) {
+            void startDualBackupRecorder();
+          }
+
+          speechStartWatchdogRef.current = window.setTimeout(() => {
+            speechStartWatchdogRef.current = null;
+            if (
+              speechRecRef.current === rec &&
+              voiceStateRef.current === 'recording' &&
+              !speechStoppingRef.current &&
+              !speechStartedRef.current &&
+              speechTranscriptRef.current.trim() === ''
+            ) {
+              handleMidSessionSpeechFailure(firefoxDesktop);
+            }
+          }, SPEECH_STARTUP_WATCHDOG_MS);
           return;
+        } catch {
+          if (firefoxDesktop) {
+            speechUnsupportedRef.current = true;
+          }
+          syncSpeechFallbackIndicator();
+          discardBackupMediaRecorder();
+          teardownSpeech();
         }
       }
 
@@ -1060,10 +1161,12 @@ export function useVoiceAssistant({
     },
     [
       aiAvailable,
+      discardBackupMediaRecorder,
       enabled,
       finalizeSpeechStop,
       refreshFirefoxSpeechAvailability,
       resetToIdle,
+      startDualBackupRecorder,
       startMediaRecorder,
       startTimerLoop,
       stopRecordingAndSend,
@@ -1142,20 +1245,19 @@ export function useVoiceAssistant({
       analyzeAbortRef.current?.abort();
       clearSpeechTimers();
       clearRecorderStopFallback();
+      discardBackupMediaRecorder();
       teardownSpeech();
       stopTimer();
-      const recorder = mediaRecorderRef.current;
-      if (recorder && recorder.state !== 'inactive') {
-        discardOnStopRef.current = true;
-        try {
-          recorder.stop();
-        } catch {
-          // Ignorer
-        }
-      }
       releaseStream();
     };
-  }, [clearRecorderStopFallback, clearSpeechTimers, releaseStream, stopTimer, teardownSpeech]);
+  }, [
+    clearRecorderStopFallback,
+    clearSpeechTimers,
+    discardBackupMediaRecorder,
+    releaseStream,
+    stopTimer,
+    teardownSpeech,
+  ]);
 
   return {
     voiceState,
