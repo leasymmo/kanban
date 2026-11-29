@@ -574,21 +574,26 @@ async function runBrowserE2E(chromePath) {
     ctrl.setSwMode('new');
     ctrl.resetNavHits();
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/kanban/` });
-    await new Promise((r) => setTimeout(r, 3000));
+    await new Promise((r) => setTimeout(r, 2500));
+
+    let board = { swCtrl: false, hasTask: false, body: '' };
+    for (let i = 0; i < 12; i++) {
+      const boardSnap = await cdp.send('Runtime.evaluate', {
+        expression: `JSON.stringify({
+          swCtrl: !!navigator.serviceWorker?.controller,
+          hasTask: document.body.innerText.includes('Vérifier serrure Villa Bleue'),
+          body: document.body.innerText.slice(0, 220)
+        })`,
+        returnByValue: true,
+      });
+      board = JSON.parse(boardSnap.result.value);
+      if (board.swCtrl && board.hasTask) break;
+      await new Promise((r) => setTimeout(r, 400));
+    }
     const navHits = ctrl.resetNavHits();
     assert(navHits >= 1 && navHits <= 3, `Nombre de rechargements anormal lors de l’upgrade SW : ${navHits}`);
-
-    const boardSnap = await cdp.send('Runtime.evaluate', {
-      expression: `JSON.stringify({
-        swCtrl: !!navigator.serviceWorker?.controller,
-        hasTask: document.body.innerText.includes('Vérifier serrure Villa Bleue'),
-        hasVoiceDock: !!document.querySelector('[aria-label*="Dictée"], [aria-label*="micro"], [title*="micro"], [title*="Dictée"], [aria-label*="vocal"]')
-      })`,
-      returnByValue: true,
-    });
-    const board = JSON.parse(boardSnap.result.value);
     assert(board.swCtrl, 'Service Worker non actif après upgrade');
-    assert(board.hasTask, 'Tâche Kanban non rendue après authentification');
+    assert(board.hasTask, `Tâche Kanban non rendue après authentification (errors=${errors.join('; ')}) body=${board.body}`);
 
     // 3. Tester redirection 301 DANS le scope du Service Worker actif
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/kanban/redirect-test` });
