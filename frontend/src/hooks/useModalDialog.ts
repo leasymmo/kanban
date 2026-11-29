@@ -187,9 +187,6 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
       if (!isTopModal()) return;
 
       if (e.key === 'Escape') {
-        if (document.querySelector('[data-cdh-popover-open="true"]')) {
-          return;
-        }
         if (canCloseRef.current) {
           e.preventDefault();
           e.stopImmediatePropagation();
