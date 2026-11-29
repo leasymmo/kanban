@@ -97,6 +97,19 @@ export const PropertyMultiSelect: React.FC<PropertyMultiSelectProps> = React.mem
       setIsSelectionExpanded(false);
     };
 
+    const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+      e.preventDefault();
+      if (!filterQuery.trim() || filteredProperties.length === 0) return;
+
+      const firstMatch = filteredProperties[0];
+      if (!selectedSet.has(firstMatch.id)) {
+        onToggle(firstMatch.id);
+      }
+      setFilterQuery('');
+      inputRef.current?.focus({ preventScroll: true });
+    };
+
     return (
       <div className="w-full min-w-0 space-y-1.5">
         <div className="w-full min-w-0 rounded-cdh-xl border border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-control)] overflow-hidden">
@@ -181,8 +194,10 @@ export const PropertyMultiSelect: React.FC<PropertyMultiSelectProps> = React.mem
                 <input
                   ref={inputRef}
                   type="text"
+                  enterKeyHint="search"
                   value={filterQuery}
                   onChange={(e) => setFilterQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
                   placeholder={`Filtrer (${properties.length} logements)…`}
                   aria-label="Filtrer les logements"
                   className="w-full h-[30px] pl-7 pr-6 text-xs bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-hairline)] rounded-[8px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)]"
