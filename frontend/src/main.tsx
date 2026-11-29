@@ -15,6 +15,14 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || refreshing) return;
       refreshing = true;
+      try {
+        const key = 'cdh_sw_reload_at';
+        const last = Number(sessionStorage.getItem(key) || '0');
+        if (last && Date.now() - last < 10000) return;
+        sessionStorage.setItem(key, String(Date.now()));
+      } catch {
+        // Ignorer si sessionStorage est indisponible
+      }
       window.location.reload();
     });
 

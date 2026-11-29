@@ -187,15 +187,21 @@ cat << 'EOF' > "$BUILD_DIR/.htaccess"
     </FilesMatch>
 
     <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest)$">
-        Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
-        Header always set Pragma "no-cache"
-        Header always set Expires "0"
+        Header unset Cache-Control
+        Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+        Header set Pragma "no-cache"
+        Header set Expires "0"
     </FilesMatch>
 </IfModule>
 EOF
 
 echo "==> 7. Copie de config.local.example.php..."
 cp "$PROJECT_ROOT/backend/config/config.local.example.php" "$BUILD_DIR/api/config/config.local.example.php"
+
+if command -v node >/dev/null 2>&1 && [ -f "$PROJECT_ROOT/deploy/verify-www.mjs" ]; then
+    echo "==> 8. Tests de vérification du package deploy/www/..."
+    (cd "$PROJECT_ROOT" && node "$PROJECT_ROOT/deploy/verify-www.mjs")
+fi
 
 echo "------------------------------------------------------------------"
 echo "✅ Package prêt dans le dossier : deploy/www/"

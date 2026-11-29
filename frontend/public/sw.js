@@ -28,20 +28,31 @@ self.addEventListener('fetch', (event) => {
   // Ne jamais mettre en cache les appels API REST ni le Service Worker lui-même
   if (url.pathname.includes('/api/') || url.pathname.endsWith('/sw.js')) return;
 
-  // Navigation HTML : toujours contourner le cache HTTP navigateur (no-store) avec repli offline
+  // Navigation HTML : toujours contourner le cache HTTP navigateur (no-store) en conservant la gestion native des redirections
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req.url, { cache: 'no-store', credentials: 'same-origin' })
+      fetch(req.url, { cache: 'no-store', credentials: 'same-origin', redirect: 'manual' })
         .then((res) => {
+          if (res.type === 'opaqueredirect') {
+            return res;
+          }
+          if (res.redirected && res.url) {
+            return Response.redirect(res.url, 302);
+          }
           const contentType = res.headers.get('content-type') || '';
           if (res.ok && contentType.includes('text/html')) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put('./index.html', clone))
+              .catch(() => {});
           }
           return res;
         })
         .catch(() =>
-          caches.match('./index.html').then((cached) => cached || caches.match(req) || caches.match('./'))
+          caches
+            .match('./index.html')
+            .then((cached) => cached || caches.match(req) || caches.match('./') || Response.error())
         )
     );
     return;
@@ -57,7 +68,10 @@ self.addEventListener('fetch', (event) => {
             const isHtmlFallback = contentType.includes('text/html');
             if (res.ok && !isHtmlFallback) {
               const clone = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(req, clone))
+                .catch(() => {});
             }
             return res;
           })
