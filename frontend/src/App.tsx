@@ -369,9 +369,23 @@ export const App: React.FC = () => {
       refreshFacets: () => paginatedTasksRef.current.refreshFacetsSilently(),
       refreshSummary: () => meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined),
       onCreatedBatch: (batch) => {
-        if (activeTabRef.current === 'tasks' && batch.tasks && batch.tasks.length > 0) {
+        if (activeTabRef.current === 'tasks') {
+          const tasksForAdapt: Task[] =
+            batch.tasks && batch.tasks.length > 0
+              ? batch.tasks
+              : [
+                  {
+                    id: batch.ids[0] ?? 0,
+                    sprint_id: currentSprintIdRef.current ?? 0,
+                    title: '',
+                    status: batch.status,
+                    priority: 'medium',
+                    property_id: batch.propertyId,
+                    assigned_to: currentUserRef.current?.id ?? null,
+                  } as Task,
+                ];
           adaptTaskFiltersForCreatedTasks(
-            batch.tasks,
+            tasksForAdapt,
             taskFiltersRef.current,
             currentUserRef.current,
             taskFiltersRef.current

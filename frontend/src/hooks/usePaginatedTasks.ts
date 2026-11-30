@@ -732,6 +732,20 @@ export function usePaginatedTasks({
                     total: (existingGrp.pagination.total ?? existingGrp.data.length) + 1,
                   },
                 };
+              } else if (crit.viewMode === 'kanban') {
+                next[key] = {
+                  key,
+                  label: key,
+                  data: [task],
+                  pagination: {
+                    limit: 20,
+                    has_more: false,
+                    has_previous: false,
+                    next_cursor: null,
+                    previous_cursor: null,
+                    total: 1,
+                  },
+                };
               } else if (crit.viewMode === 'property') {
                 // Créer dynamiquement la colonne du logement si elle était masquée car vide
                 next[key] = {
