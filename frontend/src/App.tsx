@@ -40,8 +40,9 @@ import {
 } from './utils/taskMotion';
 import {
   adaptQuestionFiltersForCreatedQuestion,
-  adaptTaskFiltersForCreatedTasks,
+  adaptTaskFiltersForBatch,
 } from './utils/createdFilterAdapt';
+import { useCreatedBatchFocus, useCreatedBatchState } from './hooks/useCreatedBatchFocus';
 import { Navbar } from './components/Navbar';
 import { TasksTab } from './components/TasksTab';
 import { VoiceAssistantDock } from './components/VoiceAssistantDock';
@@ -105,8 +106,10 @@ export const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'tasks' | 'questions' | 'meeting'>('tasks');
-  const [lastCreatedBatch, setLastCreatedBatch] = useState<CreatedTaskBatch | null>(null);
-  const [lastCreatedQuestionBatch, setLastCreatedQuestionBatch] = useState<CreatedQuestionBatch | null>(null);
+  const [lastCreatedBatch, setLastCreatedBatch, consumeLastCreatedBatch] =
+    useCreatedBatchState<CreatedTaskBatch>();
+  const [lastCreatedQuestionBatch, setLastCreatedQuestionBatch, consumeLastCreatedQuestionBatch] =
+    useCreatedBatchState<CreatedQuestionBatch>();
 
   const initialHintUserId = useMemo(() => getLastUserId(), []);
   const [taskViewMode, setTaskViewModeState] = useState<TaskViewMode>(() => {
@@ -370,22 +373,9 @@ export const App: React.FC = () => {
       refreshSummary: () => meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined),
       onCreatedBatch: (batch) => {
         if (activeTabRef.current === 'tasks') {
-          const tasksForAdapt: Task[] =
-            batch.tasks && batch.tasks.length > 0
-              ? batch.tasks
-              : [
-                  {
-                    id: batch.ids[0] ?? 0,
-                    sprint_id: currentSprintIdRef.current ?? 0,
-                    title: '',
-                    status: batch.status,
-                    priority: 'medium',
-                    property_id: batch.propertyId,
-                    assigned_to: currentUserRef.current?.id ?? null,
-                  } as Task,
-                ];
-          adaptTaskFiltersForCreatedTasks(
-            tasksForAdapt,
+          adaptTaskFiltersForBatch(
+            batch,
+            currentSprintIdRef.current ?? 0,
             taskFiltersRef.current,
             currentUserRef.current,
             taskFiltersRef.current
@@ -452,8 +442,8 @@ export const App: React.FC = () => {
             currentUserRef.current,
             paginatedQuestionsRef.current
           );
-          setLastCreatedQuestionBatch({ ids: [created.id], seq: Date.now() });
-        } else if (activeTabRef.current === 'meeting') {
+        }
+        if (activeTabRef.current === 'questions' || activeTabRef.current === 'meeting') {
           setLastCreatedQuestionBatch({ ids: [created.id], seq: Date.now() });
         }
       },
@@ -813,53 +803,37 @@ export const App: React.FC = () => {
     );
   }, [canUseVoiceAssistant, currentUser, activeTab, activeSprint, setHasBottomDock]);
 
-  const consumeLastCreatedBatch = useCallback(() => setLastCreatedBatch(null), []);
-  const consumeLastCreatedQuestionBatch = useCallback(() => setLastCreatedQuestionBatch(null), []);
-
-  // Filet de sécurité : nettoyer un batch non consommé après 5s (ex: changement de sprint/onglet)
-  useEffect(() => {
-    if (!lastCreatedBatch) return;
-    const timer = window.setTimeout(() => setLastCreatedBatch(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [lastCreatedBatch]);
-
-  useEffect(() => {
-    if (!lastCreatedQuestionBatch) return;
-    const timer = window.setTimeout(() => setLastCreatedQuestionBatch(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [lastCreatedQuestionBatch]);
-
   // Si une question est créée hors de l'onglet Questions (ex: Vue Réunion), scroller et jouer le halo
-  useEffect(() => {
-    if (!lastCreatedQuestionBatch || isQuestionModalOpen || activeTab === 'questions') return;
-    const ids = lastCreatedQuestionBatch.ids;
-    const rafId = window.requestAnimationFrame(() => {
-      consumeLastCreatedQuestionBatch();
+  useCreatedBatchFocus({
+    batch: lastCreatedQuestionBatch,
+    isModalOpen: isQuestionModalOpen,
+    isReady: activeTab !== 'questions',
+    onConsume: consumeLastCreatedQuestionBatch,
+    onFocus: (ids) => {
       scrollContainersAndHighlightTasks({
         taskIds: ids,
         entityAttr: 'data-question-card-id',
-        targetMode: 'first-task',
       });
-    });
-    return () => {
-      if (lastCreatedQuestionBatch === null) return;
-      window.cancelAnimationFrame(rafId);
-    };
-  }, [lastCreatedQuestionBatch, isQuestionModalOpen, activeTab, consumeLastCreatedQuestionBatch]);
+    },
+  });
 
   // Si une tâche est créée hors de l'onglet Tâches, consommer le batch pour jouer le halo sur la vue active
-  useEffect(() => {
-    if (!lastCreatedBatch || isTaskModalOpen || activeTab === 'tasks') return;
-    consumeLastCreatedBatch();
-    lastCreatedBatch.ids.forEach((createdId, idx) => {
-      scheduleTaskMotionFeedback({
-        taskId: createdId,
-        tone: 'accent',
-        mode: 'appear',
-        scrollIfOffscreen: idx === 0,
+  useCreatedBatchFocus({
+    batch: lastCreatedBatch,
+    isModalOpen: isTaskModalOpen,
+    isReady: activeTab !== 'tasks',
+    onConsume: consumeLastCreatedBatch,
+    onFocus: (ids) => {
+      ids.forEach((createdId, idx) => {
+        scheduleTaskMotionFeedback({
+          taskId: createdId,
+          tone: 'accent',
+          mode: 'appear',
+          scrollIfOffscreen: idx === 0,
+        });
       });
-    });
-  }, [lastCreatedBatch, isTaskModalOpen, activeTab, consumeLastCreatedBatch]);
+    },
+  });
 
   // Raccourcis clavier globaux pour les onglets Tâches & Questions (N / + / = et Q)
   useEffect(() => {

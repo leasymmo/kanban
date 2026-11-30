@@ -1,7 +1,8 @@
-import { TaskStatus } from '../types';
+import { Task, TaskStatus } from '../types';
 
 export type TaskHaloTone = 'accent';
 type TaskTransitionMode = 'appear' | 'move' | 'update' | 'disappear';
+export type EntityCardAttr = 'data-task-card-id' | 'data-question-card-id';
 
 const haloTimers = new WeakMap<HTMLElement, number>();
 const flipAnimations = new WeakMap<HTMLElement, Animation>();
@@ -18,9 +19,69 @@ export function getScrollBehavior(): ScrollBehavior {
   return prefersReducedMotion() ? 'auto' : 'smooth';
 }
 
+interface WaitForScrollSettleOptions {
+  readPosition: () => { x: number; y: number };
+  isReadyToFinish?: (elapsedMs: number, pos: { x: number; y: number }) => boolean;
+  isConnected?: () => boolean;
+  minDurationMs?: number;
+  maxDurationMs?: number;
+  onSettled: () => void;
+  onCleanup?: () => void;
+}
+
+/**
+ * Attend la stabilisation d'un scroll (horizontal, vertical ou fenêtre) sur 2 frames consécutives,
+ * ou jusqu'au plafond `maxDurationMs`, avant de déclencher le callback.
+ */
+function waitForScrollSettle({
+  readPosition,
+  isReadyToFinish,
+  isConnected,
+  minDurationMs = 80,
+  maxDurationMs = 1200,
+  onSettled,
+  onCleanup,
+}: WaitForScrollSettleOptions): () => void {
+  const start = performance.now();
+  let last = readPosition();
+  let settledFrames = 0;
+  let rafId = 0;
+  let cancelled = false;
+
+  const step = () => {
+    if (cancelled) return;
+    if (isConnected && !isConnected()) {
+      onCleanup?.();
+      return;
+    }
+
+    const elapsed = performance.now() - start;
+    const cur = readPosition();
+    const moved = Math.abs(cur.x - last.x) > 0.75 || Math.abs(cur.y - last.y) > 0.75;
+    settledFrames = moved ? 0 : settledFrames + 1;
+    last = cur;
+
+    const ready = isReadyToFinish ? isReadyToFinish(elapsed, cur) : true;
+    if ((settledFrames >= 2 && ready && elapsed >= minDurationMs) || elapsed >= maxDurationMs) {
+      onSettled();
+      return;
+    }
+
+    rafId = window.requestAnimationFrame(step);
+  };
+
+  rafId = window.requestAnimationFrame(step);
+  return () => {
+    cancelled = true;
+    window.cancelAnimationFrame(rafId);
+    onCleanup?.();
+  };
+}
+
 /**
  * Fait défiler un conteneur horizontal (ex: rail Kanban mobile) jusqu'à centrer `targetEl`,
- * puis exécute `onSettled` uniquement une fois le conteneur arrivé à l'écran.
+ * en désactivant temporairement `scroll-snap-type` pour éviter les conflits natifs,
+ * puis exécute `onSettled` une fois le conteneur à l'écran.
  */
 export function scrollHorizontalContainerToElement(
   container: HTMLElement | null,
@@ -52,47 +113,32 @@ export function scrollHorizontalContainerToElement(
   container.style.scrollSnapType = 'none';
   container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
 
-  const finish = () => {
+  const restoreSnap = () => {
     container.style.scrollSnapType = prevSnap;
-    onSettled();
   };
 
   if (prefersReducedMotion()) {
-    const rafId = window.requestAnimationFrame(finish);
+    const rafId = window.requestAnimationFrame(() => {
+      restoreSnap();
+      onSettled();
+    });
     return () => {
-      container.style.scrollSnapType = prevSnap;
+      restoreSnap();
       window.cancelAnimationFrame(rafId);
     };
   }
 
-  const start = performance.now();
-  let lastLeft = container.scrollLeft;
-  let settledFrames = 0;
-  let rafId = 0;
-  let cancelled = false;
-
-  const checkSettled = () => {
-    if (cancelled) return;
-    const elapsed = performance.now() - start;
-    const curLeft = container.scrollLeft;
-    const moved = Math.abs(curLeft - lastLeft) > 0.75;
-    settledFrames = moved ? 0 : settledFrames + 1;
-    lastLeft = curLeft;
-
-    const nearTarget = Math.abs(curLeft - targetLeft) <= 4;
-    if ((settledFrames >= 2 && (nearTarget || elapsed >= 120)) || elapsed >= 750) {
-      finish();
-      return;
-    }
-    rafId = window.requestAnimationFrame(checkSettled);
-  };
-
-  rafId = window.requestAnimationFrame(checkSettled);
-  return () => {
-    cancelled = true;
-    container.style.scrollSnapType = prevSnap;
-    window.cancelAnimationFrame(rafId);
-  };
+  return waitForScrollSettle({
+    readPosition: () => ({ x: container.scrollLeft, y: 0 }),
+    isReadyToFinish: (elapsed, pos) => Math.abs(pos.x - targetLeft) <= 4 || elapsed >= 120,
+    minDurationMs: 0,
+    maxDurationMs: 750,
+    onSettled: () => {
+      restoreSnap();
+      onSettled();
+    },
+    onCleanup: restoreSnap,
+  });
 }
 
 function isRectInViewport(rect: DOMRect): boolean {
@@ -166,7 +212,7 @@ export interface TaskDepartureSnapshot {
 
 export function findVisibleEntityCard(
   entityId: number,
-  attrName: 'data-task-card-id' | 'data-question-card-id' = 'data-task-card-id'
+  attrName: EntityCardAttr = 'data-task-card-id'
 ): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   const matches = document.querySelectorAll<HTMLElement>(`[${attrName}="${entityId}"]`);
@@ -268,6 +314,11 @@ function triggerEnterOnElement(el: HTMLElement): void {
   anim.finished.then(cleanup, cleanup);
 }
 
+function playAppearHighlight(el: HTMLElement, tone: TaskHaloTone): void {
+  triggerEnterOnElement(el);
+  triggerHaloOnElement(el, tone);
+}
+
 function spawnDepartureGhost(snapshot: TaskDepartureSnapshot): void {
   if (prefersReducedMotion() || !snapshot.clone || typeof document === 'undefined') return;
   const { rect, clone } = snapshot;
@@ -303,8 +354,7 @@ function spawnDepartureGhost(snapshot: TaskDepartureSnapshot): void {
 function scrollAndPlayAppear(el: HTMLElement, tone: TaskHaloTone): void {
   const rect = el.getBoundingClientRect();
   if (isFullyVisibleInScrollAncestors(el, rect)) {
-    triggerEnterOnElement(el);
-    triggerHaloOnElement(el, tone);
+    playAppearHighlight(el, tone);
     return;
   }
 
@@ -319,66 +369,42 @@ function scrollAndPlayAppear(el: HTMLElement, tone: TaskHaloTone): void {
     return;
   }
 
-  const start = performance.now();
-  let lastTop = rect.top;
-  let lastLeft = rect.left;
-  let settledFrames = 0;
-
-  const waitUntilSettled = () => {
-    if (!el.isConnected) return;
-    const elapsed = performance.now() - start;
-    const currentRect = el.getBoundingClientRect();
-    const moved =
-      Math.abs(currentRect.top - lastTop) > 0.75 ||
-      Math.abs(currentRect.left - lastLeft) > 0.75;
-
-    if (!moved && isFullyVisibleInScrollAncestors(el, currentRect)) {
-      settledFrames += 1;
-    } else {
-      settledFrames = 0;
-    }
-
-    lastTop = currentRect.top;
-    lastLeft = currentRect.left;
-
-    const inView = isVisibleInScrollAncestors(el, currentRect);
-
-    if ((settledFrames >= 2 && inView && elapsed >= 90) || elapsed >= 1200) {
-      triggerEnterOnElement(el);
-      triggerHaloOnElement(el, tone);
-      return;
-    }
-
-    window.requestAnimationFrame(waitUntilSettled);
-  };
-
-  window.requestAnimationFrame(waitUntilSettled);
+  waitForScrollSettle({
+    readPosition: () => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top };
+    },
+    isConnected: () => el.isConnected,
+    isReadyToFinish: () => isVisibleInScrollAncestors(el, el.getBoundingClientRect()),
+    minDurationMs: 90,
+    maxDurationMs: 1200,
+    onSettled: () => playAppearHighlight(el, tone),
+  });
 }
 
-export interface CreatedTaskBatch {
+export interface CreatedEntityBatch {
   ids: number[];
+  seq: number;
+}
+
+export interface CreatedTaskBatch extends CreatedEntityBatch {
   status: TaskStatus | 'pending';
   propertyId: number | null;
-  seq: number;
-  tasks?: import('../types').Task[];
+  tasks?: Task[];
 }
 
-export interface CreatedQuestionBatch {
-  ids: number[];
-  seq: number;
-}
+export interface CreatedQuestionBatch extends CreatedEntityBatch {}
 
 /**
  * Fait défiler verticalement le conteneur cible (ou la fenêtre si verticalEl est absent)
- * jusqu'à la carte créée, attend la stabilisation des scrolls, puis joue l'onde Liquid Glass.
+ * jusqu'à la carte ancre créée, attend la stabilisation des scrolls, puis joue l'onde Liquid Glass.
  */
 export function scrollContainersAndHighlightTasks(options: {
   horizontalEl?: HTMLElement | null;
   verticalEl?: HTMLElement | null;
   taskIds: number[];
-  entityAttr?: 'data-task-card-id' | 'data-question-card-id';
+  entityAttr?: EntityCardAttr;
   tone?: TaskHaloTone;
-  targetMode?: 'bottom' | 'first-task';
   stickyTopOffset?: number;
 }): void {
   if (typeof window === 'undefined' || options.taskIds.length === 0) return;
@@ -388,52 +414,40 @@ export function scrollContainersAndHighlightTasks(options: {
     taskIds,
     entityAttr = 'data-task-card-id',
     tone = 'accent',
-    targetMode = 'first-task',
     stickyTopOffset = 12,
   } = options;
 
   const behavior = getScrollBehavior();
+  const firstCardEl = findVisibleEntityCard(taskIds[0], entityAttr);
   let didScrollVertical = false;
   let didScrollWindow = false;
 
-  if (verticalEl && verticalEl.scrollHeight > verticalEl.clientHeight + 2) {
-    const firstCardEl = targetMode === 'first-task' ? findVisibleEntityCard(taskIds[0], entityAttr) : null;
-    if (firstCardEl) {
-      const elRect = firstCardEl.getBoundingClientRect();
-      const vRect = verticalEl.getBoundingClientRect();
-      const isAlreadyVisible =
-        elRect.top >= vRect.top + stickyTopOffset &&
-        elRect.bottom <= vRect.bottom - 8;
+  if (verticalEl && verticalEl.scrollHeight > verticalEl.clientHeight + 2 && firstCardEl) {
+    const elRect = firstCardEl.getBoundingClientRect();
+    const vRect = verticalEl.getBoundingClientRect();
+    const isAlreadyVisible =
+      elRect.top >= vRect.top + stickyTopOffset &&
+      elRect.bottom <= vRect.bottom - 8;
 
-      if (!isAlreadyVisible) {
-        const centeredOffset = Math.max(stickyTopOffset, (vRect.height - elRect.height) / 2);
-        const targetTop = Math.max(
-          0,
-          Math.min(
-            verticalEl.scrollHeight - verticalEl.clientHeight,
-            verticalEl.scrollTop + (elRect.top - vRect.top) - centeredOffset
-          )
-        );
-        if (Math.abs(targetTop - verticalEl.scrollTop) > 2) {
-          verticalEl.scrollTo({ top: targetTop, behavior });
-          didScrollVertical = true;
-        }
+    if (!isAlreadyVisible) {
+      const centeredOffset = Math.max(stickyTopOffset, (vRect.height - elRect.height) / 2);
+      const targetTop = Math.max(
+        0,
+        Math.min(
+          verticalEl.scrollHeight - verticalEl.clientHeight,
+          verticalEl.scrollTop + (elRect.top - vRect.top) - centeredOffset
+        )
+      );
+      if (Math.abs(targetTop - verticalEl.scrollTop) > 2) {
+        verticalEl.scrollTo({ top: targetTop, behavior });
+        didScrollVertical = true;
       }
-    } else if (targetMode === 'bottom') {
-      verticalEl.scrollTo({
-        top: verticalEl.scrollHeight,
-        behavior,
-      });
-      didScrollVertical = true;
     }
-  } else if (!verticalEl) {
-    const firstCardEl = findVisibleEntityCard(taskIds[0], entityAttr);
-    if (firstCardEl) {
-      const rect = firstCardEl.getBoundingClientRect();
-      if (!isFullyVisibleInScrollAncestors(firstCardEl, rect)) {
-        firstCardEl.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
-        didScrollWindow = true;
-      }
+  } else if (!verticalEl && firstCardEl) {
+    const rect = firstCardEl.getBoundingClientRect();
+    if (!isFullyVisibleInScrollAncestors(firstCardEl, rect)) {
+      firstCardEl.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+      didScrollWindow = true;
     }
   }
 
@@ -441,60 +455,34 @@ export function scrollContainersAndHighlightTasks(options: {
     taskIds.forEach((id) => {
       const cardEl = findVisibleEntityCard(id, entityAttr);
       if (cardEl && cardEl.isConnected) {
-        triggerEnterOnElement(cardEl);
-        triggerHaloOnElement(cardEl, tone);
+        playAppearHighlight(cardEl, tone);
       }
     });
   };
 
-  if (prefersReducedMotion()) {
-    window.requestAnimationFrame(playHighlights);
-    return;
-  }
-
-  const start = performance.now();
-  let lastTop = verticalEl ? verticalEl.scrollTop : window.scrollY;
-  let lastLeft = horizontalEl ? horizontalEl.scrollLeft : window.scrollX;
-  let settledFrames = 0;
   const needsScroll =
     didScrollVertical ||
     didScrollWindow ||
     (horizontalEl !== null && horizontalEl.scrollWidth > horizontalEl.clientWidth + 2);
 
-  if (!needsScroll) {
+  if (prefersReducedMotion() || !needsScroll) {
     window.requestAnimationFrame(playHighlights);
     return;
   }
 
-  const waitUntilSettled = () => {
-    const elapsed = performance.now() - start;
-    const curTop = verticalEl ? verticalEl.scrollTop : window.scrollY;
-    const curLeft = horizontalEl ? horizontalEl.scrollLeft : window.scrollX;
-
-    const moved = Math.abs(curTop - lastTop) > 0.75 || Math.abs(curLeft - lastLeft) > 0.75;
-    if (!moved) {
-      settledFrames += 1;
-    } else {
-      settledFrames = 0;
-    }
-
-    lastTop = curTop;
-    lastLeft = curLeft;
-
-    const firstEl = findVisibleEntityCard(taskIds[0], entityAttr);
-    const isInView = firstEl
-      ? isVisibleInScrollAncestors(firstEl, firstEl.getBoundingClientRect())
-      : true;
-
-    if ((settledFrames >= 2 && isInView && elapsed >= 80) || elapsed >= 1200) {
-      playHighlights();
-      return;
-    }
-
-    window.requestAnimationFrame(waitUntilSettled);
-  };
-
-  window.requestAnimationFrame(waitUntilSettled);
+  waitForScrollSettle({
+    readPosition: () => ({
+      x: horizontalEl ? horizontalEl.scrollLeft : window.scrollX,
+      y: verticalEl ? verticalEl.scrollTop : window.scrollY,
+    }),
+    isReadyToFinish: () => {
+      const targetEl = findVisibleEntityCard(taskIds[0], entityAttr);
+      return targetEl ? isVisibleInScrollAncestors(targetEl, targetEl.getBoundingClientRect()) : true;
+    },
+    minDurationMs: 80,
+    maxDurationMs: 1200,
+    onSettled: playHighlights,
+  });
 }
 
 export function scheduleTaskMotionFeedback(options: {
@@ -544,8 +532,7 @@ export function scheduleTaskMotionFeedback(options: {
       if (scrollIfOffscreen) {
         scrollAndPlayAppear(el, tone);
       } else {
-        triggerEnterOnElement(el);
-        triggerHaloOnElement(el, tone);
+        playAppearHighlight(el, tone);
       }
       return;
     }

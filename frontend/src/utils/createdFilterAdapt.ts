@@ -2,6 +2,7 @@ import { Question, QuestionAnswersFilter, QuestionDecisionFilter, Task, TaskDueS
 import { AssigneeFilter } from './cookies';
 import { hasFinalDecision } from './questions';
 import { isTaskOverdue } from './subtasks';
+import type { CreatedTaskBatch } from './taskMotion';
 
 export interface TaskFilterSnapshot {
   taskFilter: AssigneeFilter;
@@ -118,6 +119,34 @@ export function adaptTaskFiltersForCreatedTasks(
   if (filters.taskUnplannedOnly && createdTasks.some((t) => !t.is_unplanned)) {
     setters.setTaskUnplannedOnly(false);
   }
+}
+
+/**
+ * Variante acceptant directement un `CreatedTaskBatch`, avec repli sur les métadonnées
+ * minimales du batch si le payload API ne contient pas la liste détaillée `tasks`.
+ */
+export function adaptTaskFiltersForBatch(
+  batch: CreatedTaskBatch,
+  sprintId: number,
+  filters: TaskFilterSnapshot,
+  currentUser: User | null,
+  setters: TaskFilterSetters
+): void {
+  const tasksForAdapt: Task[] =
+    batch.tasks && batch.tasks.length > 0
+      ? batch.tasks
+      : [
+          {
+            id: batch.ids[0] ?? 0,
+            sprint_id: sprintId,
+            title: '',
+            status: batch.status,
+            priority: 'medium',
+            property_id: batch.propertyId,
+            assigned_to: currentUser?.id ?? null,
+          } as Task,
+        ];
+  adaptTaskFiltersForCreatedTasks(tasksForAdapt, filters, currentUser, setters);
 }
 
 export interface QuestionFilterSnapshot {

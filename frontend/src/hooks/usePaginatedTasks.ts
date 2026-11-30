@@ -54,6 +54,17 @@ function mergeUniqueTasks(existing: Task[], incoming: Task[]): Task[] {
   return next;
 }
 
+function doesTaskMatchCriteria(task: Task, crit: TaskQueryCriteria | null): boolean {
+  if (!crit) return true;
+  if (crit.hiddenStatuses.includes(task.status as TaskStatus)) return false;
+  if (crit.hiddenPriorities.includes(task.priority)) return false;
+  if (crit.hiddenPropertyIds.includes(task.property_id ?? 0)) return false;
+  if (crit.starredOnly && !task.is_starred) return false;
+  if (crit.unplannedOnly && !task.is_unplanned) return false;
+  if (typeof crit.taskFilter === 'number' && task.assigned_to !== crit.taskFilter) return false;
+  return true;
+}
+
 function isGroupedResponse(res: TasksApiResponse): res is GroupedTasksResponse {
   return 'groups' in res && res.groups !== undefined;
 }
@@ -161,16 +172,9 @@ export function usePaginatedTasks({
           const base = res.data || [];
           const crit = effectiveCriteriaRef.current;
           if (pendingCreatedTasksRef.current.length === 0) return base;
-          const pendingForCrit = pendingCreatedTasksRef.current.filter((t) => {
-            if (!crit) return true;
-            if (crit.hiddenStatuses.includes(t.status as TaskStatus)) return false;
-            if (crit.hiddenPriorities.includes(t.priority)) return false;
-            if (crit.hiddenPropertyIds.includes(t.property_id ?? 0)) return false;
-            if (crit.starredOnly && !t.is_starred) return false;
-            if (crit.unplannedOnly && !t.is_unplanned) return false;
-            if (typeof crit.taskFilter === 'number' && t.assigned_to !== crit.taskFilter) return false;
-            return true;
-          });
+          const pendingForCrit = pendingCreatedTasksRef.current.filter((t) =>
+            doesTaskMatchCriteria(t, crit)
+          );
           pendingCreatedTasksRef.current = [];
           if (pendingForCrit.length === 0) return base;
           return crit?.listSortBy === 'created_at' && crit.listSortDir === 'desc'
@@ -715,15 +719,7 @@ export function usePaginatedTasks({
       const matching: Task[] = [];
       const deferred: Task[] = [];
       for (const t of activeBoardTasks) {
-        const isMatch =
-          !crit ||
-          (!crit.hiddenStatuses.includes(t.status as TaskStatus) &&
-            !crit.hiddenPriorities.includes(t.priority) &&
-            !crit.hiddenPropertyIds.includes(t.property_id ?? 0) &&
-            (!crit.starredOnly || !!t.is_starred) &&
-            (!crit.unplannedOnly || !!t.is_unplanned) &&
-            (typeof crit.taskFilter !== 'number' || t.assigned_to === crit.taskFilter));
-        if (isMatch) {
+        if (doesTaskMatchCriteria(t, crit)) {
           matching.push(t);
         } else {
           deferred.push(t);

@@ -136,7 +136,6 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
         scrollContainersAndHighlightTasks({
           verticalEl: boardRef.current,
           taskIds,
-          targetMode: 'first-task',
           stickyTopOffset: isDesktop ? 56 : 12,
         });
       });

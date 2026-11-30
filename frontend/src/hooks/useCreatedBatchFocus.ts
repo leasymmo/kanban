@@ -1,7 +1,25 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CreatedEntityBatch } from '../utils/taskMotion';
+
+/**
+ * Gère l'état d'un batch d'éléments nouvellement créés avec consommation explicite
+ * et nettoyage automatique si la vue cible n'est pas montée sous `timeoutMs`.
+ */
+export function useCreatedBatchState<T extends CreatedEntityBatch>(timeoutMs = 5000) {
+  const [batch, setBatch] = useState<T | null>(null);
+  const consume = useCallback(() => setBatch(null), []);
+
+  useEffect(() => {
+    if (!batch) return;
+    const timer = window.setTimeout(() => setBatch(null), timeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [batch, timeoutMs]);
+
+  return [batch, setBatch, consume] as const;
+}
 
 interface UseCreatedBatchFocusOptions {
-  batch: { ids: number[]; seq: number } | null | undefined;
+  batch: CreatedEntityBatch | null | undefined;
   isModalOpen: boolean;
   isReady: boolean;
   onConsume?: () => void;

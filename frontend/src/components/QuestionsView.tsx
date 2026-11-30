@@ -399,7 +399,6 @@ export const QuestionsView: React.FC<QuestionsViewProps> = ({
       scrollContainersAndHighlightTasks({
         taskIds: questionIds,
         entityAttr: 'data-question-card-id',
-        targetMode: 'first-task',
       });
     },
   });
