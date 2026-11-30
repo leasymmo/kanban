@@ -192,6 +192,9 @@ cat << 'EOF' > "$BUILD_DIR/.htaccess"
         Header set Pragma "no-cache"
         Header set Expires "0"
     </FilesMatch>
+
+    # Empêcher Cloudflare de mettre en cache une erreur 404/5xx (ex: pendant un transfert FTP)
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0" "expr=%{REQUEST_STATUS} >= 400"
 </IfModule>
 EOF
 
