@@ -40,7 +40,7 @@ export const ColumnsPopoverButton: React.FC<ColumnsPopoverButtonProps> = React.m
           aria-label="Afficher ou masquer des colonnes"
           title={`Colonnes visibles (${visibleColumns.length}/${SPRINT_LIST_COLUMNS_CONFIG.length})`}
           className={`flex items-center justify-center rounded-cdh-md border transition-all active:scale-95 cursor-pointer ${
-            isMobile ? 'w-[44px] h-[44px]' : 'w-8 h-8'
+            isMobile ? 'w-[38px] h-[38px]' : 'w-[34px] h-[34px]'
           } ${
             isOpen
               ? 'bg-[var(--cdh-accent-soft)] border-[var(--cdh-accent)]/30 text-[var(--cdh-info)]'
@@ -156,7 +156,7 @@ export const MobileSortControls: React.FC<MobileSortControlsProps> = React.memo(
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
           aria-haspopup="dialog"
-          className={`flex items-center justify-between gap-2 text-[12px] border rounded-cdh-md px-2.5 font-semibold transition-all active:scale-[0.98] cursor-pointer flex-1 min-w-0 min-h-[44px] ${
+          className={`flex items-center justify-between gap-2 text-[12px] border rounded-cdh-md px-2.5 font-semibold transition-all active:scale-[0.98] cursor-pointer flex-1 min-w-0 min-h-[38px] ${
             isOpen
               ? 'bg-[var(--cdh-accent-soft)] border-[var(--cdh-accent)]/30 text-[var(--cdh-info)]'
               : 'bg-[var(--cdh-surface-control)] border-[var(--cdh-border-hairline)] text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control-hover)]'
@@ -184,7 +184,7 @@ export const MobileSortControls: React.FC<MobileSortControlsProps> = React.memo(
               ? 'Ordre croissant — cliquer pour inverser'
               : 'Ordre décroissant — cliquer pour inverser'
           }
-          className="flex items-center justify-center rounded-cdh-md border border-[var(--cdh-border-hairline)] bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] transition-all active:scale-95 cursor-pointer shrink-0 w-[44px] h-[44px]"
+          className="flex items-center justify-center rounded-cdh-md border border-[var(--cdh-border-hairline)] bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] transition-all active:scale-95 cursor-pointer shrink-0 w-[38px] h-[38px]"
         >
           {sortDir === 'asc' ? (
             <ArrowUp className="w-3.5 h-3.5" strokeWidth={2.25} />

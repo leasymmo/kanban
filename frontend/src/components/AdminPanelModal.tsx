@@ -200,7 +200,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           <div
             role="tablist"
             aria-label="Sections d'administration"
-            className="inline-flex sm:grid sm:grid-cols-4 gap-1 p-1 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] min-w-max sm:min-w-0 w-full"
+            className="inline-flex sm:grid sm:grid-cols-4 gap-1 p-[3px] rounded-cdh-md bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] min-w-max sm:min-w-0 w-full"
           >
             {tabs.map((tab, idx) => {
               const isActive = activeTab === tab.id;
@@ -220,7 +220,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   tabIndex={isActive ? 0 : -1}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-cdh-sm text-[12.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 px-3 py-1 min-h-[32px] sm:min-h-[28px] rounded-cdh-sm text-[12.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                     isActive
                       ? 'bg-[var(--cdh-surface-card-hover)] text-[var(--cdh-text-primary)] shadow-cdh-card'
                       : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)]'

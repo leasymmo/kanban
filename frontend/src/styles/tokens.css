@@ -93,6 +93,13 @@
   --cdh-radius-xl: 18px;
   --cdh-radius-2xl: 22px;
 
+  /* --- Échelle de proportions (contrôles) --- */
+  --cdh-control-sm-mobile: 38px;
+  --cdh-control-sm-desktop: 34px;
+  --cdh-control-md-mobile: 42px;
+  --cdh-control-md-desktop: 38px;
+  --cdh-control-lg: 44px;
+
   /* --- Mouvement & Transitions --- */
   --cdh-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --cdh-ease-out: cubic-bezier(0.16, 1, 0.3, 1);

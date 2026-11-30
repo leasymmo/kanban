@@ -175,7 +175,7 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
                   onSaveDecision(q.id, true);
                 }
               }}
-              className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-[13px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none focus:border-[var(--cdh-border-focus)]"
+              className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-[13px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none focus:border-[var(--cdh-border-focus)]"
             />
 
             {(!hasFinalAnswer || isDirty) && (
@@ -183,7 +183,7 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
                 type="button"
                 disabled={!trimmedInput || isSubmitting}
                 onClick={() => onSaveDecision(q.id, true)}
-                className="min-h-[38px] px-3.5 bg-[var(--cdh-success)] hover:opacity-90 disabled:opacity-45 text-white rounded-cdh-md text-[12px] font-bold shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-opacity"
+                className="min-h-[38px] sm:min-h-[34px] px-3.5 bg-[var(--cdh-success)] hover:opacity-90 disabled:opacity-45 text-white rounded-cdh-md text-[12px] font-bold shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-opacity"
               >
                 <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />
                 <span>

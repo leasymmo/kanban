@@ -249,7 +249,7 @@ export const QuestionsToolbar: React.FC<QuestionsToolbarProps> = React.memo(({
               onClick={onResetFilters}
               aria-label="Réinitialiser les filtres"
               title="Réinitialiser les filtres"
-              className="p-1.5 sm:p-2 min-h-[38px] sm:min-h-[34px] min-w-[32px] sm:min-w-[34px] rounded-cdh-md flex items-center justify-center text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control)] transition-colors cursor-pointer shrink-0"
+              className="w-[38px] h-[38px] sm:w-[34px] sm:h-[34px] rounded-cdh-md flex items-center justify-center text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control)] transition-colors cursor-pointer shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} />
             </button>

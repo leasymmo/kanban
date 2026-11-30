@@ -72,7 +72,7 @@ export const PropertySelectField: React.FC<PropertySelectFieldProps> = ({
           onChange={(e) =>
             onChangePropertyId(e.target.value === '' ? '' : Number(e.target.value))
           }
-          className="w-full px-2.5 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm text-[var(--cdh-text-primary)] focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] cursor-pointer"
+          className="w-full min-h-[42px] sm:min-h-[38px] px-2.5 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm text-[var(--cdh-text-primary)] focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] cursor-pointer"
         >
           <option value="">Aucun / Tâche générale</option>
           {orphanProperty && !properties.some((p) => p.id === orphanProperty.id) && (

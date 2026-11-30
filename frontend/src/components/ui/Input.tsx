@@ -8,7 +8,7 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 }
 
 const BASE_INPUT_CLASSES =
-  'w-full rounded-cdh-md bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] px-3 py-2 text-[13.5px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] transition-all duration-150 focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-[3px] focus:ring-[var(--cdh-accent-soft)] disabled:opacity-45 disabled:cursor-not-allowed';
+  'w-full min-h-[42px] sm:min-h-[38px] rounded-cdh-md bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] px-3 py-2 text-[13.5px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] transition-all duration-150 focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-[3px] focus:ring-[var(--cdh-accent-soft)] disabled:opacity-45 disabled:cursor-not-allowed';
 
 /**
  * Champ de saisie standardisé avec libellé visible et message d'erreur associé.
@@ -72,7 +72,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           enterKeyHint="search"
           value={value}
           placeholder={placeholder}
-          className="w-full min-h-[36px] pl-8 pr-8 py-1.5 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-transparent text-[13px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] transition-all duration-150 focus:outline-none focus:bg-[var(--cdh-surface-input)] focus:border-[var(--cdh-border-focus)] focus:ring-[3px] focus:ring-[var(--cdh-accent-soft)]"
+          className="w-full min-h-[38px] sm:min-h-[34px] pl-8 pr-8 py-1.5 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-transparent text-[13px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] transition-all duration-150 focus:outline-none focus:bg-[var(--cdh-surface-input)] focus:border-[var(--cdh-border-focus)] focus:ring-[3px] focus:ring-[var(--cdh-accent-soft)]"
           {...rest}
         />
         {value && onClear ? (

@@ -112,7 +112,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
   const hasFinalDecision = Boolean(q.final_answer && q.final_answer.trim() !== '');
 
   return (
-    <article className="cdh-surface-card cdh-cv-card rounded-[18px] sm:rounded-[20px] p-3.5 sm:p-4 transition-colors space-y-2.5">
+    <article className="cdh-surface-card cdh-cv-card rounded-cdh-xl p-3.5 sm:p-4 transition-colors space-y-2.5">
       <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0 flex-1 space-y-1.5">
           {(showOwnerBadge || hasFinalDecision) && (

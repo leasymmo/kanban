@@ -222,11 +222,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   const activeNavItem = NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
 
   return (
-    <header className="cdh-pwa-header sticky top-0 z-30 px-2 sm:px-5 lg:px-8 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)]">
-      <div className="max-w-7xl mx-auto cdh-glass-chrome rounded-cdh-xl px-2.5 sm:px-4 transition-colors">
+    <header className="cdh-pwa-header sticky top-0 z-30 px-3 sm:px-6 lg:px-8 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)]">
+      <div className="max-w-7xl mx-auto cdh-glass-chrome rounded-cdh-xl px-3 sm:px-4 transition-colors">
         {!isDesktop ? (
           /* Barre mobile ultra-compacte (<md) — 1 seule ligne pour maximiser l'espace des tâches */
-          <div className="flex items-center h-11">
+          <div className="flex items-center h-12">
           <button
             type="button"
             onClick={() => setIsMobileCenterOpen(true)}
@@ -299,7 +299,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Segmented Control (Tablette md+ & Desktop) */}
           <nav
             aria-label="Navigation principale"
-            className="hidden md:flex items-center gap-1 bg-[var(--cdh-surface-control)] p-1 rounded-cdh-md shrink-0"
+            className="hidden md:flex items-center gap-1 bg-[var(--cdh-surface-control)] p-[3px] rounded-cdh-md shrink-0"
           >
             {NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
@@ -309,7 +309,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => onChangeTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex items-center gap-1.5 lg:gap-2 px-3 lg:px-3.5 py-1.5 rounded-cdh-sm text-[12.5px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+                  className={`flex items-center gap-1.5 lg:gap-2 px-3 lg:px-3.5 py-1 min-h-[28px] rounded-cdh-sm text-[12.5px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
                     isActive
                       ? 'bg-[var(--cdh-surface-card-hover)] text-[var(--cdh-text-primary)] shadow-cdh-card'
                       : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)]'
@@ -331,7 +331,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleTheme}
                 aria-label={theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
                 title={theme === 'dark' ? 'Mode clair' : 'Mode sombre'}
-                className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] transition-all active:scale-95 cursor-pointer"
+                className="w-[34px] h-[34px] rounded-full flex items-center justify-center bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] transition-all active:scale-95 cursor-pointer"
               >
                 {theme === 'dark' ? (
                   <Sun className="w-4 h-4" strokeWidth={2} />
@@ -349,7 +349,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onClick={() => setIsMenuOpen(!isMenuOpen)}
                   aria-expanded={isMenuOpen}
                   aria-haspopup="menu"
-                  className="flex items-center gap-2 bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] py-1 pl-1 pr-2 sm:pr-2.5 rounded-full border border-[var(--cdh-border-hairline)] transition-all text-xs cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
+                  className="flex items-center gap-2 bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] min-h-[34px] py-[3px] pl-[3px] pr-2 sm:pr-2.5 rounded-full border border-[var(--cdh-border-hairline)] transition-all text-xs cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
                   title="Options du compte"
                 >
                   <Avatar

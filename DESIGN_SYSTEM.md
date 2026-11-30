@@ -83,9 +83,22 @@ Tous les tokens sont centralisés dans :
 ### 3.4 Espacements, Rayons, Ombres, Flous & Transitions
 
 - **Grille d'espacement (`4px`)** : `4px` (`1`), `8px` (`2`), `10px` (`2.5`), `12px` (`3`), `16px` (`4`), `20px` (`5`), `24px` (`6`), `32px` (`8`).
-- **Rayons** : `xs: 6px` (badges), `sm: 8px` (items de menu), `md: 10px` (inputs, segmented items), `lg: 14px` (cartes Kanban), `xl: 18px` (barres flottantes), `2xl: 22px` (colonnes, modales), `pill: 9999px` (filtres, avatars).
+- **Rayons** : `xs: 6px` (badges), `sm: 8px` (items de menu / pilules de segmented control), `md: 10px` (contrôles, inputs, boutons, dropdowns), `lg: 14px` (cartes Kanban, CTA `lg`), `xl: 18px` (barres flottantes, popovers, cartes autonomes), `2xl: 22px` (colonnes, modales), `pill: 9999px` (filtres, avatars).
 - **Flous** : `--cdh-blur-sm: 10px`, `--cdh-blur-md: 16px`, `--cdh-blur-lg: 24px`, `--cdh-blur-xl: 32px`.
 - **Transitions** : `--cdh-ease-spring: cubic-bezier(0.22, 1, 0.36, 1)`, `--cdh-ease-out: cubic-bezier(0.16, 1, 0.3, 1)` ; durées `120ms` (hover/press), `180ms` (menus/badges), `240ms` (cartes/modales).
+
+### 3.5 Échelle de proportions unifiée (Contrôles & Conteneurs)
+
+> **Règle d'alignement** : tous les éléments placés sur une même ligne horizontale (barre de navigation, barre de contrôle, ligne de formulaire) partagent la **même hauteur nominale** et le **même rayon** pour former une interface unifiée.
+
+| Niveau | Hauteur Mobile (`<640px`) | Hauteur Desktop (`sm+`) | Rayon | Typographie | Usage |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`control-sm`** *(référence barres)* | **`38px`** (`min-h-[38px]`) | **`34px`** (`sm:min-h-[34px]`) | `cdh-md` (`10px`) ou `full` | `12px–13px` | Boutons `sm`, `SearchInput`, dropdowns de filtres/tri/vue, `SprintSelector`, boutons icône carrés de barre d'outils (`38×38` / `34×34`), saisie rapide inline |
+| **`control-md`** *(référence formulaires)* | **`42px`** (`min-h-[42px]`) | **`38px`** (`sm:min-h-[38px]`) | `cdh-md` (`10px`) | `13px–13.5px` | Boutons `md`, `Input`, `Textarea`, `Select`, `DatePicker`, champs de modales |
+| **`control-lg`** *(actions majeures)* | **`44px`** (`min-h-[44px]`) | **`44px`** (`min-h-[44px]`) | `cdh-lg` (`14px`) | `14px` | Boutons `lg`, écrans de connexion, CTA principaux |
+| **Segmented Control** | Conteneur `38px` (`p-[3px]` + items `32px`) | Conteneur `34px` (`p-[3px]` + items `28px`) | Conteneur `cdh-md` / Item `cdh-sm` | `12px–12.5px` (`600`) | Navigation principale (`Navbar`), étapes Réunion (`MeetingHeader`), onglets Admin |
+| **Barres flottantes (`Layer 3`)** | `px-2.5 py-2` (Navbar `h-12`) | `px-3 py-2` (Navbar `h-14`) | `cdh-xl` (`18px`) | — | `Navbar`, `TasksToolbar`, `QuestionsToolbar`, `MeetingHeader` |
+| **Gouttière de page** | `max-w-7xl mx-auto px-3` | `max-w-7xl mx-auto px-6 lg:px-8` | — | — | Alignement vertical strict entre `Navbar` et `<main>` |
 
 ---
 
@@ -93,16 +106,16 @@ Tous les tokens sont centralisés dans :
 
 Chaque composant implémente obligatoirement les 5 états : **`default`**, **`hover`**, **`active` (`scale(0.98)` ou assombrissement)**, **`focus-visible` (anneau `2px solid var(--cdh-accent)` avec `offset: 2px`)**, et **`disabled` (`opacity: 0.45; cursor: not-allowed; pointer-events: none`)**.
 
-1. **Header & Segmented Control** : barre sticky flottante (`Layer 3` Liquid Glass), hauteur `56px–60px`, *Segmented Control* iOS/macOS sur fond `rgba(118,118,128,0.12)` avec pilule active blanche/élevée.
+1. **Header & Segmented Control** : barre sticky flottante (`Layer 3` Liquid Glass), hauteur `48px` mobile / `56px` desktop (`h-12 sm:h-14`), alignée sur `max-w-7xl mx-auto px-3 sm:px-6 lg:px-8`. Tous les contrôles internes (sélecteur de sprint, *Segmented Control*, bouton thème, pilule profil) sont calibrés sur **`34px`** sur desktop (`38px` sur mobile).
 2. **Sidebar / Panneau latéral** : optionnel en vue Réunion ou filtres avancés ; surface `Layer 1` translucide (`blur(16px)`), largeur `260px–280px`, bordure droite `1px hairline`.
 3. **Boutons (`Button`)** :
    - `primary` : `#007AFF` texte `#FFFFFF`, reflet supérieur interne, ombre teintée discrète.
    - `secondary` : verre blanc `rgba(255,255,255,0.75)` + bordure hairline, texte `#1D1D1F`.
    - `ghost` : transparent, hover `rgba(118,118,128,0.10)`.
    - `danger` : `#FF3B30` (plein ou teinté soft pour suppression secondaire).
-   - Taille tactile minimale : `36px` desktop, `44px` mobile (`min-h-[44px] sm:min-h-[36px]`).
-4. **Champs de saisie (`Input`, `Textarea`, `Select`)** : fond `#FFFFFF` (92%) en clair / `rgba(255,255,255,0.06)` en sombre, rayon `10px`, bordure `1px solid rgba(0,0,0,0.10)`, halo focus `0 0 0 3px var(--cdh-accent-soft)`.
-5. **Barres de recherche (`SearchInput`)** : fond translucide creusé (`rgba(118,118,128,0.09)`), icône loupe, bouton effacement rapide (`X`), raccourci clavier discret (`⌘K` / `/`).
+   - Proportions alignées sur l'échelle unifiée : `sm` (`38px` mobile / `34px` desktop, `cdh-md`), `md` (`42px` mobile / `38px` desktop, `cdh-md`), `lg` (`44px`, `cdh-lg`).
+4. **Champs de saisie (`Input`, `Textarea`, `Select`)** : fond `#FFFFFF` (92%) en clair / `rgba(255,255,255,0.06)` en sombre, rayon `10px` (`cdh-md`), hauteur `control-md` (`42px` mobile / `38px` desktop), bordure `1px solid rgba(0,0,0,0.10)`, halo focus `0 0 0 3px var(--cdh-accent-soft)`.
+5. **Barres de recherche (`SearchInput`)** : fond translucide creusé (`rgba(118,118,128,0.09)`), hauteur `control-sm` (`38px` mobile / `34px` desktop), rayon `cdh-md` (`10px`), icône loupe, bouton effacement rapide (`X`), raccourci clavier discret (`⌘K` / `/`).
 6. **Filtres (`FilterChip`, `MultiFilterDropdown`)** : pilules compactes (`rounded-full`), état actif sombre (`#1D1D1F` texte `#FFFFFF` en clair) ou teinté accent, menu déroulant en `Layer 4`.
 7. **Menus déroulants & Menus contextuels (`Dropdown`, `ContextMenu`)** : panneau `Layer 4` (`blur(28px)`), padding `6px`, items `rounded-[8px]` avec survol teinté `var(--cdh-accent-soft)` ou gris neutre, séparateurs `1px hairline`.
 8. **Colonnes Kanban (`KanbanColumn`)** : `Layer 1`, rayon `20px`, padding `12px`, en-tête sobre (point statut 8px + titre 13px semibold + compteur tabulaire discret + bouton `+`).

@@ -131,7 +131,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
       {/* Gauche : Sélecteur compact des 3 étapes (1/2/3) */}
       <nav
         aria-label="Étapes de la réunion"
-        className="w-full lg:w-auto bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] p-0.5 rounded-cdh-md grid grid-cols-3 lg:inline-flex items-center gap-0.5"
+        className="w-full lg:w-auto bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] p-[3px] rounded-cdh-md grid grid-cols-3 lg:inline-flex items-center gap-0.5"
       >
         {steps.map((item) => {
           const isActive = meetingStep === item.id;
@@ -142,7 +142,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
               onClick={() => onChangeStep(item.id)}
               aria-current={isActive ? 'step' : undefined}
               aria-keyshortcuts={item.shortcut}
-              className={`flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1 min-h-[34px] sm:min-h-[30px] rounded-cdh-sm text-[12px] font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+              className={`flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1 min-h-[32px] sm:min-h-[28px] rounded-cdh-sm text-[12px] font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
                 isActive
                   ? 'bg-[var(--cdh-surface-card-hover)] text-[var(--cdh-text-primary)] shadow-cdh-card'
                   : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)]'
