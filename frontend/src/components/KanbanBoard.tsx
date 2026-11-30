@@ -5,8 +5,8 @@ import { useCardDragAndDrop } from '../hooks/useCardDragAndDrop';
 import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
 import {
   CreatedTaskBatch,
-  getScrollBehavior,
   scrollContainersAndHighlightTasks,
+  scrollHorizontalContainerToElement,
 } from '../utils/taskMotion';
 import { InfiniteScrollSentinel, TaskStatusIcon } from './ui';
 import { Plus, EyeOff } from 'lucide-react';
@@ -320,34 +320,23 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
       const isMobile = window.innerWidth < 768;
       const container = scrollContainerRef.current;
-      if (isMobile && container && createdColIdx !== -1) {
-        const colEl = document.getElementById(`kanban-col-${createdTargetStatus}`);
-        if (colEl) {
-          const targetLeft = Math.max(
-            0,
-            colEl.offsetLeft - container.offsetLeft - (container.clientWidth - colEl.clientWidth) / 2
-          );
-          container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
-        } else {
-          const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
-          const targetLeft =
-            visibleColumns.length > 1
-              ? Math.round((createdColIdx / (visibleColumns.length - 1)) * maxScroll)
-              : 0;
-          container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
-        }
-      }
 
-      window.requestAnimationFrame(() => {
+      const scrollInsideColumn = () => {
         const colScrollEl = document.querySelector<HTMLElement>(
           `[data-kanban-col-scroll="${createdTargetStatus}"]`
         );
         scrollContainersAndHighlightTasks({
-          horizontalEl: isMobile ? container : null,
           verticalEl: colScrollEl,
           taskIds: batchIds,
         });
-      });
+      };
+
+      if (isMobile && container && createdColIdx !== -1) {
+        const colEl = document.getElementById(`kanban-col-${createdTargetStatus}`);
+        scrollHorizontalContainerToElement(container, colEl, scrollInsideColumn);
+      } else {
+        scrollInsideColumn();
+      }
     },
   });
 

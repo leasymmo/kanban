@@ -18,6 +18,72 @@ export function getScrollBehavior(): ScrollBehavior {
   return prefersReducedMotion() ? 'auto' : 'smooth';
 }
 
+/**
+ * Fait défiler un conteneur horizontal (ex: rail Kanban mobile) jusqu'à centrer `targetEl`,
+ * puis exécute `onSettled` uniquement une fois le conteneur arrivé à l'écran.
+ */
+export function scrollHorizontalContainerToElement(
+  container: HTMLElement | null,
+  targetEl: HTMLElement | null,
+  onSettled: () => void
+): () => void {
+  if (typeof window === 'undefined' || !container || !targetEl) {
+    onSettled();
+    return () => {};
+  }
+
+  const cRect = container.getBoundingClientRect();
+  const tRect = targetEl.getBoundingClientRect();
+  const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+  const targetLeft = Math.max(
+    0,
+    Math.min(
+      maxScroll,
+      container.scrollLeft + (tRect.left - cRect.left) - (cRect.width - tRect.width) / 2
+    )
+  );
+
+  if (Math.abs(targetLeft - container.scrollLeft) <= 2 || maxScroll <= 2) {
+    onSettled();
+    return () => {};
+  }
+
+  container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
+
+  if (prefersReducedMotion()) {
+    const rafId = window.requestAnimationFrame(onSettled);
+    return () => window.cancelAnimationFrame(rafId);
+  }
+
+  const start = performance.now();
+  let lastLeft = container.scrollLeft;
+  let settledFrames = 0;
+  let rafId = 0;
+  let cancelled = false;
+
+  const checkSettled = () => {
+    if (cancelled) return;
+    const elapsed = performance.now() - start;
+    const curLeft = container.scrollLeft;
+    const moved = Math.abs(curLeft - lastLeft) > 0.75;
+    settledFrames = moved ? 0 : settledFrames + 1;
+    lastLeft = curLeft;
+
+    const nearTarget = Math.abs(curLeft - targetLeft) <= 4;
+    if ((settledFrames >= 2 && (nearTarget || elapsed >= 120)) || elapsed >= 750) {
+      onSettled();
+      return;
+    }
+    rafId = window.requestAnimationFrame(checkSettled);
+  };
+
+  rafId = window.requestAnimationFrame(checkSettled);
+  return () => {
+    cancelled = true;
+    window.cancelAnimationFrame(rafId);
+  };
+}
+
 function isRectInViewport(rect: DOMRect): boolean {
   return (
     rect.width > 0 &&
