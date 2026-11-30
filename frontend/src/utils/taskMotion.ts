@@ -264,7 +264,9 @@ function scrollAndPlayAppear(el: HTMLElement, tone: TaskHaloTone): void {
     lastTop = currentRect.top;
     lastLeft = currentRect.left;
 
-    if ((settledFrames >= 2 && elapsed >= 90) || elapsed >= 520) {
+    const inView = isVisibleInScrollAncestors(el, currentRect);
+
+    if ((settledFrames >= 2 && inView && elapsed >= 90) || elapsed >= 1200) {
       triggerEnterOnElement(el);
       triggerHaloOnElement(el, tone);
       return;
@@ -309,7 +311,7 @@ export function scrollContainersAndHighlightTasks(options: {
     taskIds,
     entityAttr = 'data-task-card-id',
     tone = 'accent',
-    targetMode = 'bottom',
+    targetMode = 'first-task',
     stickyTopOffset = 12,
   } = options;
 
@@ -318,31 +320,29 @@ export function scrollContainersAndHighlightTasks(options: {
   let didScrollWindow = false;
 
   if (verticalEl && verticalEl.scrollHeight > verticalEl.clientHeight + 2) {
-    if (targetMode === 'first-task') {
-      const firstCardEl = findVisibleEntityCard(taskIds[0], entityAttr);
-      if (firstCardEl) {
-        const elRect = firstCardEl.getBoundingClientRect();
-        const vRect = verticalEl.getBoundingClientRect();
-        const isAlreadyVisible =
-          elRect.top >= vRect.top + stickyTopOffset &&
-          elRect.bottom <= vRect.bottom - 8;
+    const firstCardEl = targetMode === 'first-task' ? findVisibleEntityCard(taskIds[0], entityAttr) : null;
+    if (firstCardEl) {
+      const elRect = firstCardEl.getBoundingClientRect();
+      const vRect = verticalEl.getBoundingClientRect();
+      const isAlreadyVisible =
+        elRect.top >= vRect.top + stickyTopOffset &&
+        elRect.bottom <= vRect.bottom - 8;
 
-        if (!isAlreadyVisible) {
-          const centeredOffset = Math.max(stickyTopOffset, (vRect.height - elRect.height) / 2);
-          const targetTop = Math.max(
-            0,
-            Math.min(
-              verticalEl.scrollHeight - verticalEl.clientHeight,
-              verticalEl.scrollTop + (elRect.top - vRect.top) - centeredOffset
-            )
-          );
-          if (Math.abs(targetTop - verticalEl.scrollTop) > 2) {
-            verticalEl.scrollTo({ top: targetTop, behavior });
-            didScrollVertical = true;
-          }
+      if (!isAlreadyVisible) {
+        const centeredOffset = Math.max(stickyTopOffset, (vRect.height - elRect.height) / 2);
+        const targetTop = Math.max(
+          0,
+          Math.min(
+            verticalEl.scrollHeight - verticalEl.clientHeight,
+            verticalEl.scrollTop + (elRect.top - vRect.top) - centeredOffset
+          )
+        );
+        if (Math.abs(targetTop - verticalEl.scrollTop) > 2) {
+          verticalEl.scrollTo({ top: targetTop, behavior });
+          didScrollVertical = true;
         }
       }
-    } else {
+    } else if (targetMode === 'bottom') {
       verticalEl.scrollTo({
         top: verticalEl.scrollHeight,
         behavior,

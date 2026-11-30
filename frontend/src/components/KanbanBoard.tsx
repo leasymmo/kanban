@@ -321,12 +321,21 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       const isMobile = window.innerWidth < 768;
       const container = scrollContainerRef.current;
       if (isMobile && container && createdColIdx !== -1) {
-        const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
-        const targetLeft =
-          visibleColumns.length > 1
-            ? Math.round((createdColIdx / (visibleColumns.length - 1)) * maxScroll)
-            : 0;
-        container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
+        const colEl = document.getElementById(`kanban-col-${createdTargetStatus}`);
+        if (colEl) {
+          const targetLeft = Math.max(
+            0,
+            colEl.offsetLeft - container.offsetLeft - (container.clientWidth - colEl.clientWidth) / 2
+          );
+          container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
+        } else {
+          const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+          const targetLeft =
+            visibleColumns.length > 1
+              ? Math.round((createdColIdx / (visibleColumns.length - 1)) * maxScroll)
+              : 0;
+          container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
+        }
       }
 
       window.requestAnimationFrame(() => {

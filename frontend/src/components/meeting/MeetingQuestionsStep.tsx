@@ -81,6 +81,7 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
 
   return (
     <article
+      data-question-card-id={q.id}
       className={`cdh-surface-card rounded-cdh-lg p-3.5 sm:p-4 space-y-3 transition-all ${
         hasFinalAnswer ? 'border-[var(--cdh-success)]/35' : ''
       }`}
