@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useId } from 'react';
 import { Sprint, SprintMeetingSummary } from '../types';
+import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
 import { Badge, Button, Modal } from './ui';
 import {
   AlertCircle,
@@ -147,8 +148,8 @@ export const CloseSprintModal: React.FC<CloseSprintModalProps> = ({
       canClose={!isSubmitting}
       asForm
       onSubmit={handleSubmit}
-      bodyClassName="p-4 sm:px-5 sm:py-4 space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-w-0"
-      footerClassName="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 bg-[var(--cdh-surface-control)] border-t border-[var(--cdh-border-hairline)] shrink-0"
+      bodyClassName={MODAL_FORM_BODY_CLASS}
+      footerClassName={MODAL_FORM_FOOTER_CLASS}
       footer={footer}
     >
       {error && (

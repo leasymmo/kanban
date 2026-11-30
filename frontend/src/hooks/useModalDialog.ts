@@ -1,4 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  clearModalVisualViewportVars,
+  collectScrollableAncestors,
+  scrollFieldAcrossContainers,
+  syncModalVisualViewportVars,
+} from '../utils/modalViewport';
 
 let openModalCounter = 0;
 let lockedScrollX = 0;
@@ -108,9 +114,20 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
       }
     });
 
-    let focusScrollTimer: number | null = null;
+    let focusScrollTimers: number[] = [];
+    let focusScrollRaf: number | null = null;
+    let pendingImmediateScroll = false;
 
-    const scrollFocusedFieldInModal = () => {
+    const clearFocusScrollTimers = () => {
+      for (const timerId of focusScrollTimers) {
+        window.clearTimeout(timerId);
+      }
+      focusScrollTimers = [];
+    };
+
+    const isTopModal = () => modalStack[modalStack.length - 1] === modalToken;
+
+    const scrollFocusedFieldInModal = (immediate = false) => {
       const dialogEl = dialogRef.current;
       const activeEl = document.activeElement;
       if (
@@ -122,66 +139,91 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
         return;
       }
 
-      let scrollParent: HTMLElement | null = activeEl.parentElement;
-      while (scrollParent && scrollParent !== dialogEl) {
-        const style = window.getComputedStyle(scrollParent);
-        const isScrollableY =
-          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-          scrollParent.scrollHeight > scrollParent.clientHeight + 2;
-        if (isScrollableY) break;
-        scrollParent = scrollParent.parentElement;
-      }
+      const scrollableAncestors = collectScrollableAncestors(activeEl, dialogEl);
+      if (scrollableAncestors.length === 0) return;
 
-      if (!scrollParent || scrollParent === dialogEl) return;
-
-      const containerRect = scrollParent.getBoundingClientRect();
-      const fieldRect = activeEl.getBoundingClientRect();
-      const isOutOfComfortZone =
-        fieldRect.top < containerRect.top + 12 || fieldRect.bottom > containerRect.bottom - 16;
-
-      if (!isOutOfComfortZone) return;
-
-      const offsetInContainer = fieldRect.top - containerRect.top + scrollParent.scrollTop;
-      const targetTop = Math.max(
-        0,
-        offsetInContainer - (containerRect.height - fieldRect.height) / 2
-      );
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      scrollParent.scrollTo({
-        top: targetTop,
-        behavior: reduceMotion ? 'auto' : 'smooth',
+      scrollFieldAcrossContainers(activeEl, scrollableAncestors, {
+        behavior: reduceMotion || immediate ? 'auto' : 'smooth',
+      });
+    };
+
+    const scheduleFocusScroll = (immediate = false) => {
+      pendingImmediateScroll = pendingImmediateScroll || immediate;
+      if (focusScrollRaf !== null) return;
+      focusScrollRaf = window.requestAnimationFrame(() => {
+        focusScrollRaf = null;
+        const useImmediate = pendingImmediateScroll;
+        pendingImmediateScroll = false;
+        scrollFocusedFieldInModal(useImmediate);
       });
     };
 
     const syncVisualViewport = () => {
-      const vv = window.visualViewport;
-      if (!vv) return;
-      const keyboardBottom = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
-      document.documentElement.style.setProperty('--cdh-vv-bottom', `${keyboardBottom}px`);
-      document.documentElement.style.setProperty('--cdh-vv-height', `${Math.round(vv.height)}px`);
+      if (!isTopModal()) return;
+      syncModalVisualViewportVars(dialogRef.current);
 
-      if (keyboardBottom > 40) {
-        window.requestAnimationFrame(scrollFocusedFieldInModal);
+      const dialogEl = dialogRef.current;
+      const activeEl = document.activeElement;
+      if (
+        dialogEl &&
+        activeEl instanceof HTMLElement &&
+        dialogEl.contains(activeEl) &&
+        activeEl.matches('input, textarea, select')
+      ) {
+        scheduleFocusScroll(true);
       }
     };
 
     const handleFocusIn = (e: FocusEvent) => {
+      if (!isTopModal()) return;
       const target = e.target;
       if (!(target instanceof HTMLElement) || !target.matches('input, textarea, select')) return;
-      window.requestAnimationFrame(scrollFocusedFieldInModal);
-      if (focusScrollTimer !== null) {
-        window.clearTimeout(focusScrollTimer);
-      }
-      focusScrollTimer = window.setTimeout(scrollFocusedFieldInModal, 280);
+
+      scheduleFocusScroll(false);
+      clearFocusScrollTimers();
+      // Re-vérifier à mi-course et après la fin de l'animation du clavier virtuel mobile (iOS/Android)
+      focusScrollTimers.push(
+        window.setTimeout(() => scheduleFocusScroll(true), 140),
+        window.setTimeout(() => scheduleFocusScroll(true), 360)
+      );
     };
+
+    const handleFieldInput = (e: Event) => {
+      if (!isTopModal()) return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || !target.matches('input, textarea')) return;
+      scheduleFocusScroll(true);
+    };
+
+    const mutationObserver =
+      typeof MutationObserver !== 'undefined' && dialogElSnapshot
+        ? new MutationObserver(() => {
+            if (!isTopModal()) return;
+            const dialogEl = dialogRef.current;
+            const activeEl = document.activeElement;
+            if (
+              dialogEl &&
+              activeEl instanceof HTMLElement &&
+              dialogEl.contains(activeEl) &&
+              activeEl.matches('input, textarea, select')
+            ) {
+              scheduleFocusScroll(true);
+            }
+          })
+        : null;
+
+    if (mutationObserver && dialogElSnapshot) {
+      mutationObserver.observe(dialogElSnapshot, { childList: true, subtree: true });
+    }
 
     syncVisualViewport();
     const vv = window.visualViewport;
     vv?.addEventListener('resize', syncVisualViewport);
     vv?.addEventListener('scroll', syncVisualViewport);
+    window.addEventListener('resize', syncVisualViewport);
     dialogElSnapshot?.addEventListener('focusin', handleFocusIn);
-
-    const isTopModal = () => modalStack[modalStack.length - 1] === modalToken;
+    dialogElSnapshot?.addEventListener('input', handleFieldInput);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isTopModal()) return;
@@ -277,12 +319,16 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
       if (idx !== -1) modalStack.splice(idx, 1);
 
       window.cancelAnimationFrame(rafId);
-      if (focusScrollTimer !== null) {
-        window.clearTimeout(focusScrollTimer);
+      if (focusScrollRaf !== null) {
+        window.cancelAnimationFrame(focusScrollRaf);
       }
+      clearFocusScrollTimers();
+      mutationObserver?.disconnect();
       vv?.removeEventListener('resize', syncVisualViewport);
       vv?.removeEventListener('scroll', syncVisualViewport);
+      window.removeEventListener('resize', syncVisualViewport);
       dialogElSnapshot?.removeEventListener('focusin', handleFocusIn);
+      dialogElSnapshot?.removeEventListener('input', handleFieldInput);
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('wheel', handleBackgroundScroll);
       document.removeEventListener('touchmove', handleBackgroundScroll);
@@ -294,8 +340,7 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
           activeScrollLockHandler = null;
         }
         document.documentElement.style.overscrollBehavior = previousHtmlOverscroll;
-        document.documentElement.style.removeProperty('--cdh-vv-bottom');
-        document.documentElement.style.removeProperty('--cdh-vv-height');
+        clearModalVisualViewportVars();
       }
       if (opener && document.contains(opener)) {
         opener.focus({ preventScroll: true });

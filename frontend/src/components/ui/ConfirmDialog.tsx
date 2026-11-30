@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { MODAL_BACKDROP_VIEWPORT_CLASS } from '../../utils/modalViewport';
 import { Button } from './Button';
 
 export interface ConfirmOptions {
@@ -63,7 +64,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       {state?.isOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 pb-[var(--cdh-vv-bottom,0px)] sm:p-4 bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in"
+          className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in`}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) {
               closeWith(false);

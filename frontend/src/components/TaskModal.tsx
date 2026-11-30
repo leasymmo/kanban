@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useId, useMemo } from 'react';
 import { Task, User, Property, TaskPriority, TaskStatus, VoiceDraftPayload } from '../types';
 import { useSubtaskTreeEditor } from '../hooks/useSubtaskTreeEditor';
 import { SubtaskTreeEditor } from './task-modal/SubtaskTreeEditor';
+import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
 import { Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
 import { AlertCircle, ClipboardList, Mic, Sparkles, Zap } from 'lucide-react';
 
@@ -307,8 +308,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       canClose={!isSubmitting}
       asForm
       onSubmit={handleSubmit}
-      bodyClassName="p-4 sm:px-5 sm:py-4 space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-w-0"
-      footerClassName="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 bg-[var(--cdh-surface-control)] border-t border-[var(--cdh-border-hairline)] shrink-0"
+      bodyClassName={MODAL_FORM_BODY_CLASS}
+      footerClassName={MODAL_FORM_FOOTER_CLASS}
       footer={footer}
     >
       {!isEdit && initialDraft && (

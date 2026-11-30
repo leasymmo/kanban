@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { api, isAbortError } from '../api/client';
 import { formatQuestionDate } from '../utils/questions';
+import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
 import { Badge, Button, Modal } from './ui';
 import {
   AlertCircle,
@@ -375,8 +376,8 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       canClose={!isSubmitting}
       asForm
       onSubmit={handleSubmit}
-      bodyClassName="p-4 sm:px-5 sm:py-4 space-y-3 overflow-y-auto flex-1"
-      footerClassName="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 bg-[var(--cdh-surface-control)] border-t border-[var(--cdh-border-hairline)] shrink-0"
+      bodyClassName={MODAL_FORM_BODY_CLASS}
+      footerClassName={MODAL_FORM_FOOTER_CLASS}
       footer={footer}
     >
       {!isEdit && initialDraft && (
@@ -413,7 +414,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
         <input
           id={titleInputId}
           type="text"
-          autoFocus
+          autoFocus={!isEdit}
           enterKeyHint="done"
           required
           maxLength={255}

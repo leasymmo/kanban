@@ -2,6 +2,10 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import {
+  MODAL_BACKDROP_VIEWPORT_CLASS,
+  MODAL_SHEET_MAX_HEIGHT_CLASS,
+} from '../../utils/modalViewport';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -32,7 +36,7 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidthClass = 'max-w-lg',
   canClose = true,
   bodyClassName = 'p-5 max-h-[75dvh] overflow-y-auto overscroll-contain',
-  footerClassName = 'px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5 border-t border-[var(--cdh-border-hairline)] flex items-center justify-end gap-2',
+  footerClassName = 'px-5 py-3.5 pb-[max(0.875rem,var(--cdh-modal-safe-bottom,env(safe-area-inset-bottom)))] sm:py-3.5 border-t border-[var(--cdh-border-hairline)] flex items-center justify-end gap-2',
   footer,
   asForm = false,
   onSubmit,
@@ -79,7 +83,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pb-[var(--cdh-vv-bottom,0px)] sm:p-4 bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in"
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in`}
       onMouseDown={(e) => {
         if (canClose && e.target === e.currentTarget) {
           onClose();
@@ -92,7 +96,7 @@ export const Modal: React.FC<ModalProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`cdh-glass-overlay w-full ${maxWidthClass} rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden max-h-[min(92dvh,calc(var(--cdh-vv-height,100dvh)-16px))] sm:max-h-[90dvh] flex flex-col animate-sheet-up sm:animate-modal-in focus:outline-none`}
+        className={`cdh-glass-overlay w-full ${maxWidthClass} rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden ${MODAL_SHEET_MAX_HEIGHT_CLASS} flex flex-col animate-sheet-up sm:animate-modal-in focus:outline-none`}
       >
         {headerNode}
 

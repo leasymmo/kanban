@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useId, useMemo } from 'react';
 import { Task, User, Property, TaskPriority, VoiceDraftPayload } from '../types';
 import { ensureWhiteTextContrast } from '../utils/color';
+import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
 import { Avatar, Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
 import { Sparkles, Plus, Trash2, AlertCircle, Mic } from 'lucide-react';
 
@@ -276,8 +277,8 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       canClose={!isSubmitting}
       asForm
       onSubmit={handleSubmit}
-      bodyClassName="p-4 sm:px-5 sm:py-4 space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-w-0"
-      footerClassName="px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3 bg-[var(--cdh-surface-control)] border-t border-[var(--cdh-border-hairline)] shrink-0"
+      bodyClassName={MODAL_FORM_BODY_CLASS}
+      footerClassName={MODAL_FORM_FOOTER_CLASS}
       footer={footer}
     >
       {!isEdit && initialDraft && (
@@ -314,7 +315,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         <input
           id={titleInputId}
           type="text"
-          autoFocus
+          autoFocus={!isEdit}
           required
           placeholder="Ex: Contacter le serrurier, préparer devis propriétaire..."
           value={title}

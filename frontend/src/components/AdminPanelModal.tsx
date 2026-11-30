@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Property, Sprint, User } from '../types';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { MODAL_BACKDROP_VIEWPORT_CLASS } from '../utils/modalViewport';
 import { Button } from './ui';
 import { AdminSprintsTab } from './admin/AdminSprintsTab';
 import { AdminUsersTab } from './admin/AdminUsersTab';
@@ -152,7 +153,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pb-[var(--cdh-vv-bottom,0px)] sm:p-4 bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in"
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !actionLoading) {
           onClose();
@@ -165,7 +166,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         aria-modal="true"
         aria-labelledby="admin-panel-title"
         tabIndex={-1}
-        className="cdh-glass-overlay w-full max-w-4xl h-[min(92dvh,calc(var(--cdh-vv-height,100dvh)-16px))] sm:h-auto sm:max-h-[90vh] flex flex-col rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden animate-sheet-up sm:animate-modal-in focus:outline-none"
+        className="cdh-glass-overlay w-full max-w-4xl h-[min(92dvh,calc(var(--cdh-vv-height,100dvh)-16px))] sm:h-auto sm:max-h-[min(90dvh,calc(var(--cdh-vv-height,100dvh)-32px))] flex flex-col rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden animate-sheet-up sm:animate-modal-in focus:outline-none"
       >
         <div className="px-5 py-4 border-b border-[var(--cdh-border-hairline)] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
