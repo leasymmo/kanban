@@ -255,7 +255,7 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
                   if (target.closest('input, button, select, textarea, a')) return;
                   startSubtaskPointerDrag(e, sub.tempId, parentKey);
                 }}
-                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-cdh-lg border text-xs transition-all group/sub select-none touch-none ${theme.modalCardClass}`}
+                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-cdh-lg border text-xs transition-all group/sub touch-pan-y ${theme.modalCardClass}`}
                 title={`${theme.label} — Glisser la poignée pour réordonner`}
               >
                 <div className="flex items-center gap-1.5 flex-1 min-w-0">

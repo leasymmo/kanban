@@ -43,6 +43,7 @@ import {
   adaptTaskFiltersForBatch,
 } from './utils/createdFilterAdapt';
 import { useCreatedBatchFocus, useCreatedBatchState } from './hooks/useCreatedBatchFocus';
+import { installModalInputHorizontalSwipe } from './utils/mobileInputPan';
 import { Navbar } from './components/Navbar';
 import { TasksTab } from './components/TasksTab';
 import { VoiceAssistantDock } from './components/VoiceAssistantDock';
@@ -96,6 +97,8 @@ const ViewLoadingFallback: React.FC = () => (
 export const App: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const { showToast, showSuccessToast, showErrorToast, setHasBottomDock } = useToast();
+
+  useEffect(() => installModalInputHorizontalSwipe(), []);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [allUsers, setAllUsers] = useState<User[]>([]);
