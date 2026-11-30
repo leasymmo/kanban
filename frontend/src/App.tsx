@@ -32,7 +32,11 @@ import {
   buildSprintDetailsRequestParams,
   TaskQueryCriteria,
 } from './utils/paginationParams';
-import { CreatedTaskBatch, scheduleTaskMotionFeedback } from './utils/taskMotion';
+import { CreatedQuestionBatch, CreatedTaskBatch, scheduleTaskMotionFeedback } from './utils/taskMotion';
+import {
+  adaptQuestionFiltersForCreatedQuestion,
+  adaptTaskFiltersForCreatedTasks,
+} from './utils/createdFilterAdapt';
 import { Navbar } from './components/Navbar';
 import { TasksTab } from './components/TasksTab';
 import { VoiceAssistantDock } from './components/VoiceAssistantDock';
@@ -97,6 +101,7 @@ export const App: React.FC = () => {
   const [apiError, setApiError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'tasks' | 'questions' | 'meeting'>('tasks');
   const [lastCreatedBatch, setLastCreatedBatch] = useState<CreatedTaskBatch | null>(null);
+  const [lastCreatedQuestionBatch, setLastCreatedQuestionBatch] = useState<CreatedQuestionBatch | null>(null);
 
   const initialHintUserId = useMemo(() => getLastUserId(), []);
   const [taskViewMode, setTaskViewModeState] = useState<TaskViewMode>(() => {
@@ -239,7 +244,9 @@ export const App: React.FC = () => {
     onError: showErrorToast,
   });
 
-  // Refs vers les stores paginés afin de garder des callbacks de cycle de vie strictement stables
+  // Refs vers les stores paginés et filtres afin de garder des callbacks de cycle de vie strictement stables
+  const taskFiltersRef = useRef(taskFilters);
+  taskFiltersRef.current = taskFilters;
   const paginatedTasksRef = useRef(paginatedTasks);
   paginatedTasksRef.current = paginatedTasks;
   const paginatedQuestionsRef = useRef(paginatedQuestions);
@@ -356,7 +363,17 @@ export const App: React.FC = () => {
       },
       refreshFacets: () => paginatedTasksRef.current.refreshFacetsSilently(),
       refreshSummary: () => meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined),
-      onCreatedBatch: (batch) => setLastCreatedBatch(batch),
+      onCreatedBatch: (batch) => {
+        if (activeTabRef.current === 'tasks' && batch.tasks && batch.tasks.length > 0) {
+          adaptTaskFiltersForCreatedTasks(
+            batch.tasks,
+            taskFiltersRef.current,
+            currentUserRef.current,
+            taskFiltersRef.current
+          );
+        }
+        setLastCreatedBatch(batch);
+      },
       fallbackReload: async () => {
         await Promise.all([
           paginatedTasksRef.current.reloadCurrentView(),
@@ -408,6 +425,17 @@ export const App: React.FC = () => {
       },
       refreshFacets: () => paginatedQuestionsRef.current.refreshFacetsSilently(),
       refreshSummary: () => meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined),
+      onCreatedQuestion: (created) => {
+        if (activeTabRef.current === 'questions') {
+          adaptQuestionFiltersForCreatedQuestion(
+            created,
+            paginatedQuestionsRef.current,
+            currentUserRef.current,
+            paginatedQuestionsRef.current
+          );
+          setLastCreatedQuestionBatch({ ids: [created.id], seq: Date.now() });
+        }
+      },
       fallbackReload: async () => {
         await Promise.all([
           paginatedQuestionsRef.current.reloadCurrent(),
@@ -454,6 +482,7 @@ export const App: React.FC = () => {
     setIsReadOnly(false);
     setApiError(null);
     setLastCreatedBatch(null);
+    setLastCreatedQuestionBatch(null);
     setIsTaskModalOpen(false);
     setEditingTask(null);
     setIsCloseSprintModalOpen(false);
@@ -764,6 +793,20 @@ export const App: React.FC = () => {
   }, [canUseVoiceAssistant, currentUser, activeTab, activeSprint, setHasBottomDock]);
 
   const consumeLastCreatedBatch = useCallback(() => setLastCreatedBatch(null), []);
+  const consumeLastCreatedQuestionBatch = useCallback(() => setLastCreatedQuestionBatch(null), []);
+
+  // Filet de sécurité : nettoyer un batch non consommé après 5s (ex: changement de sprint/onglet)
+  useEffect(() => {
+    if (!lastCreatedBatch) return;
+    const timer = window.setTimeout(() => setLastCreatedBatch(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [lastCreatedBatch]);
+
+  useEffect(() => {
+    if (!lastCreatedQuestionBatch) return;
+    const timer = window.setTimeout(() => setLastCreatedQuestionBatch(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [lastCreatedQuestionBatch]);
 
   // Si une tâche est créée hors de l'onglet Tâches, consommer le batch pour jouer le halo sur la vue active
   useEffect(() => {
@@ -1163,6 +1206,8 @@ export const App: React.FC = () => {
                     onDeleteAnswer={handleDeleteAnswer}
                     isReadOnly={isReadOnly}
                     aiSimilarityAvailable={aiSimilarityAvailable}
+                    lastCreatedQuestionBatch={lastCreatedQuestionBatch}
+                    onConsumeCreatedQuestionBatch={consumeLastCreatedQuestionBatch}
                   />
                 </Suspense>
               ) : (

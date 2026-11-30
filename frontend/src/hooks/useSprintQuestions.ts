@@ -10,6 +10,7 @@ export interface QuestionStoreAdapter {
   removeQuestion: (questionId: number) => void;
   refreshFacets?: () => Promise<void>;
   refreshSummary?: () => Promise<void>;
+  onCreatedQuestion?: (created: Question) => void;
   fallbackReload?: () => Promise<void>;
 }
 
@@ -38,6 +39,7 @@ export function useSprintQuestions({
         const res = await api.createQuestion(data);
         if (res.question) {
           store.insertCreatedQuestion(res.question);
+          store.onCreatedQuestion?.(res.question);
         } else {
           await store.fallbackReload?.();
         }
@@ -67,6 +69,7 @@ export function useSprintQuestions({
           can_decide: true,
         };
         store.insertCreatedQuestion(newQ);
+        store.onCreatedQuestion?.(newQ);
         onSuccess('Question ajoutée localement.');
       }
     },

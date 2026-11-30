@@ -87,9 +87,12 @@ export interface TaskDepartureSnapshot {
   clone: HTMLElement | null;
 }
 
-export function findVisibleTaskCard(taskId: number): HTMLElement | null {
+export function findVisibleEntityCard(
+  entityId: number,
+  attrName: 'data-task-card-id' | 'data-question-card-id' = 'data-task-card-id'
+): HTMLElement | null {
   if (typeof document === 'undefined') return null;
-  const matches = document.querySelectorAll<HTMLElement>(`[data-task-card-id="${taskId}"]`);
+  const matches = document.querySelectorAll<HTMLElement>(`[${attrName}="${entityId}"]`);
   if (matches.length === 0) return null;
   for (const el of Array.from(matches)) {
     const rect = el.getBoundingClientRect();
@@ -98,6 +101,10 @@ export function findVisibleTaskCard(taskId: number): HTMLElement | null {
     }
   }
   return matches[0];
+}
+
+export function findVisibleTaskCard(taskId: number): HTMLElement | null {
+  return findVisibleEntityCard(taskId, 'data-task-card-id');
 }
 
 /**
@@ -273,16 +280,23 @@ export interface CreatedTaskBatch {
   status: TaskStatus | 'pending';
   propertyId: number | null;
   seq: number;
+  tasks?: import('../types').Task[];
+}
+
+export interface CreatedQuestionBatch {
+  ids: number[];
+  seq: number;
 }
 
 /**
- * Fait défiler verticalement le conteneur cible jusqu'à la dernière carte créée,
- * attend la stabilisation des scrolls horizontal et vertical, puis joue l'onde Liquid Glass.
+ * Fait défiler verticalement le conteneur cible (ou la fenêtre si verticalEl est absent)
+ * jusqu'à la carte créée, attend la stabilisation des scrolls, puis joue l'onde Liquid Glass.
  */
 export function scrollContainersAndHighlightTasks(options: {
   horizontalEl?: HTMLElement | null;
   verticalEl?: HTMLElement | null;
   taskIds: number[];
+  entityAttr?: 'data-task-card-id' | 'data-question-card-id';
   tone?: TaskHaloTone;
   targetMode?: 'bottom' | 'first-task';
   stickyTopOffset?: number;
@@ -292,6 +306,7 @@ export function scrollContainersAndHighlightTasks(options: {
     horizontalEl = null,
     verticalEl = null,
     taskIds,
+    entityAttr = 'data-task-card-id',
     tone = 'accent',
     targetMode = 'bottom',
     stickyTopOffset = 12,
@@ -299,10 +314,11 @@ export function scrollContainersAndHighlightTasks(options: {
 
   const behavior = getScrollBehavior();
   let didScrollVertical = false;
+  let didScrollWindow = false;
 
   if (verticalEl && verticalEl.scrollHeight > verticalEl.clientHeight + 2) {
     if (targetMode === 'first-task') {
-      const firstCardEl = findVisibleTaskCard(taskIds[0]);
+      const firstCardEl = findVisibleEntityCard(taskIds[0], entityAttr);
       if (firstCardEl) {
         const elRect = firstCardEl.getBoundingClientRect();
         const vRect = verticalEl.getBoundingClientRect();
@@ -332,11 +348,20 @@ export function scrollContainersAndHighlightTasks(options: {
       });
       didScrollVertical = true;
     }
+  } else if (!verticalEl) {
+    const firstCardEl = findVisibleEntityCard(taskIds[0], entityAttr);
+    if (firstCardEl) {
+      const rect = firstCardEl.getBoundingClientRect();
+      if (!isFullyVisibleInScrollAncestors(firstCardEl, rect)) {
+        firstCardEl.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+        didScrollWindow = true;
+      }
+    }
   }
 
   const playHighlights = () => {
     taskIds.forEach((id) => {
-      const cardEl = findVisibleTaskCard(id);
+      const cardEl = findVisibleEntityCard(id, entityAttr);
       if (cardEl && cardEl.isConnected) {
         triggerEnterOnElement(cardEl);
         triggerHaloOnElement(cardEl, tone);
@@ -350,11 +375,12 @@ export function scrollContainersAndHighlightTasks(options: {
   }
 
   const start = performance.now();
-  let lastTop = verticalEl ? verticalEl.scrollTop : 0;
-  let lastLeft = horizontalEl ? horizontalEl.scrollLeft : 0;
+  let lastTop = verticalEl ? verticalEl.scrollTop : window.scrollY;
+  let lastLeft = horizontalEl ? horizontalEl.scrollLeft : window.scrollX;
   let settledFrames = 0;
   const needsScroll =
     didScrollVertical ||
+    didScrollWindow ||
     (horizontalEl !== null && horizontalEl.scrollWidth > horizontalEl.clientWidth + 2);
 
   if (!needsScroll) {
@@ -364,8 +390,8 @@ export function scrollContainersAndHighlightTasks(options: {
 
   const waitUntilSettled = () => {
     const elapsed = performance.now() - start;
-    const curTop = verticalEl ? verticalEl.scrollTop : 0;
-    const curLeft = horizontalEl ? horizontalEl.scrollLeft : 0;
+    const curTop = verticalEl ? verticalEl.scrollTop : window.scrollY;
+    const curLeft = horizontalEl ? horizontalEl.scrollLeft : window.scrollX;
 
     const moved = Math.abs(curTop - lastTop) > 0.75 || Math.abs(curLeft - lastLeft) > 0.75;
     if (!moved) {

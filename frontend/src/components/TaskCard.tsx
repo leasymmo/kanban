@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Task, TaskPriority, TaskStatus, User } from '../types';
 import {
   Badge,
@@ -30,6 +30,7 @@ interface TaskCardProps {
   onDropOnCard?: (e: React.DragEvent, task: Task) => void;
   dropIndicator?: 'before' | 'after' | null;
   isDragging?: boolean;
+  autoExpandSubtasks?: boolean;
 }
 
 const TaskCardComponent: React.FC<TaskCardProps> = ({
@@ -51,8 +52,15 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
   onDropOnCard,
   dropIndicator,
   isDragging,
+  autoExpandSubtasks = false,
 }) => {
-  const [showSubtasks, setShowSubtasks] = useState(false);
+  const [showSubtasks, setShowSubtasks] = useState(autoExpandSubtasks);
+
+  useEffect(() => {
+    if (autoExpandSubtasks) {
+      setShowSubtasks(true);
+    }
+  }, [autoExpandSubtasks]);
 
   const canModify = !isReadOnly && !!task.can_edit;
   const canDelete = !isReadOnly && !!task.can_delete;

@@ -155,6 +155,7 @@ export function useSprintTasks({
                 status: targetStatus,
                 propertyId: firstPropId,
                 seq: Date.now(),
+                tasks: createdTasks,
               });
             }
           }
@@ -261,6 +262,7 @@ export function useSprintTasks({
               status: createdTasks[0].status,
               propertyId: createdTasks[0].property_id ?? null,
               seq: Date.now(),
+              tasks: createdTasks,
             });
           }
           notifySuccess(

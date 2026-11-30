@@ -13,6 +13,8 @@ import { QuestionsToolbar } from './QuestionsToolbar';
 import { Avatar, Badge, Button, InfiniteScrollSentinel } from './ui';
 import { formatQuestionDate } from '../utils/questions';
 import { ensureWhiteTextContrast } from '../utils/color';
+import { CreatedQuestionBatch, scrollContainersAndHighlightTasks } from '../utils/taskMotion';
+import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
 import {
   HelpCircle,
   Edit3,
@@ -55,6 +57,8 @@ interface QuestionsViewProps {
   onDeleteAnswer?: (answerId: number) => Promise<void>;
   isReadOnly: boolean;
   aiSimilarityAvailable?: boolean;
+  lastCreatedQuestionBatch?: CreatedQuestionBatch | null;
+  onConsumeCreatedQuestionBatch?: () => void;
 }
 
 interface QuestionCardProps {
@@ -112,7 +116,10 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
   const hasFinalDecision = Boolean(q.final_answer && q.final_answer.trim() !== '');
 
   return (
-    <article className="cdh-surface-card cdh-cv-card rounded-cdh-xl p-3.5 sm:p-4 transition-colors space-y-2.5">
+    <article
+      data-question-card-id={q.id}
+      className="cdh-surface-card cdh-cv-card rounded-cdh-xl p-3.5 sm:p-4 transition-colors space-y-2.5"
+    >
       <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0 flex-1 space-y-1.5">
           {(showOwnerBadge || hasFinalDecision) && (
@@ -363,6 +370,8 @@ export const QuestionsView: React.FC<QuestionsViewProps> = ({
   onDeleteAnswer,
   isReadOnly,
   aiSimilarityAvailable = false,
+  lastCreatedQuestionBatch,
+  onConsumeCreatedQuestionBatch,
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
@@ -375,6 +384,25 @@ export const QuestionsView: React.FC<QuestionsViewProps> = ({
 
   const isAdmin = currentUser?.role === 'admin';
   const canWrite = !isReadOnly && currentUser?.role !== 'read';
+
+  const hasVisibleCreatedQuestion = useMemo(
+    () => !!lastCreatedQuestionBatch && questions.some((q) => lastCreatedQuestionBatch.ids.includes(q.id)),
+    [lastCreatedQuestionBatch, questions]
+  );
+
+  useCreatedBatchFocus({
+    batch: lastCreatedQuestionBatch,
+    isModalOpen,
+    isReady: hasVisibleCreatedQuestion,
+    onConsume: onConsumeCreatedQuestionBatch,
+    onFocus: (questionIds) => {
+      scrollContainersAndHighlightTasks({
+        taskIds: questionIds,
+        entityAttr: 'data-question-card-id',
+        targetMode: 'first-task',
+      });
+    },
+  });
 
   useEffect(() => {
     setNewAnswerText({});

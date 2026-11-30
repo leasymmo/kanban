@@ -7,6 +7,7 @@ import {
   prefersReducedMotion,
   scrollContainersAndHighlightTasks,
 } from '../utils/taskMotion';
+import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
   TaskListColumnId,
@@ -117,25 +118,28 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
     }
   }, [expandedTaskId]);
 
-  useEffect(() => {
-    if (!lastCreatedBatch || isModalOpen) return;
+  const hasVisibleCreatedTask = useMemo(
+    () => !!lastCreatedBatch && tasks.some((t) => lastCreatedBatch.ids.includes(t.id)),
+    [lastCreatedBatch, tasks]
+  );
 
-    const hasVisibleTask = tasks.some((t) => lastCreatedBatch.ids.includes(t.id));
-    onConsumeCreatedBatch?.();
-    if (!hasVisibleTask) return;
-
-    const taskIds = lastCreatedBatch.ids;
-    const rafId = window.requestAnimationFrame(() => {
-      scrollContainersAndHighlightTasks({
-        verticalEl: boardRef.current,
-        taskIds,
-        targetMode: 'first-task',
-        stickyTopOffset: window.innerWidth >= 768 ? 56 : 12,
+  useCreatedBatchFocus({
+    batch: lastCreatedBatch,
+    isModalOpen,
+    isReady: hasVisibleCreatedTask,
+    onConsume: onConsumeCreatedBatch,
+    onFocus: (taskIds) => {
+      setExpandedTaskId(taskIds[0]);
+      window.requestAnimationFrame(() => {
+        scrollContainersAndHighlightTasks({
+          verticalEl: boardRef.current,
+          taskIds,
+          targetMode: 'first-task',
+          stickyTopOffset: isDesktop ? 56 : 12,
+        });
       });
-    });
-
-    return () => window.cancelAnimationFrame(rafId);
-  }, [lastCreatedBatch, isModalOpen, tasks, onConsumeCreatedBatch]);
+    },
+  });
 
   const handleToggleExpand = useCallback((taskId: number) => {
     setExpandedTaskId((prev) => (prev === taskId ? null : taskId));

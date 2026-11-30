@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Task, Property, User, TaskPriority, TaskStatus, TaskGroupPage } from '../types';
 import { TaskCard } from './TaskCard';
 import { useCardDragAndDrop } from '../hooks/useCardDragAndDrop';
+import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
 import {
   CreatedTaskBatch,
   getScrollBehavior,
@@ -51,6 +52,7 @@ interface PropertyColumnViewProps {
   onAssignTask?: (taskId: number, userId: number | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
   onToggleStar?: (taskId: number) => void;
+  autoExpandTaskIds?: number[];
 }
 
 const PropertyColumnView: React.FC<PropertyColumnViewProps> = React.memo(({
@@ -80,6 +82,7 @@ const PropertyColumnView: React.FC<PropertyColumnViewProps> = React.memo(({
   onAssignTask,
   onQuickUpdateTask,
   onToggleStar,
+  autoExpandTaskIds = [],
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const handleLoadMoreCol = useCallback(() => onLoadMore(section.key), [onLoadMore, section.key]);
@@ -166,6 +169,7 @@ const PropertyColumnView: React.FC<PropertyColumnViewProps> = React.memo(({
                   onDropOnCard={onDropOnCard}
                   dropIndicator={indicator}
                   isDragging={draggedTaskId === task.id}
+                  autoExpandSubtasks={autoExpandTaskIds.includes(task.id)}
                 />
               );
             })}
@@ -258,6 +262,7 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({
   const [activePropertyId, setActivePropertyId] = useState<number | null>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const pillBarRef = useRef<HTMLDivElement>(null);
+  const [autoExpandTaskIds, setAutoExpandTaskIds] = useState<number[]>([]);
   const rafScrollRef = useRef<number | null>(null);
   const programmaticTargetLeftRef = useRef<number | null>(null);
   const programmaticTimerRef = useRef<number | null>(null);
@@ -467,32 +472,38 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({
     [sections]
   );
 
-  useEffect(() => {
-    if (!lastCreatedBatch || isModalOpen) return;
+  const createdSectionId = lastCreatedBatch ? (lastCreatedBatch.propertyId ?? 0) : null;
+  const hasCreatedSection = useMemo(
+    () => createdSectionId !== null && sections.some((s) => s.id === createdSectionId),
+    [createdSectionId, sections]
+  );
+  const hasVisibleCreatedTask = useMemo(
+    () => !!lastCreatedBatch && allTasks.some((t) => lastCreatedBatch.ids.includes(t.id)),
+    [lastCreatedBatch, allTasks]
+  );
 
-    const firstSectionId = lastCreatedBatch.propertyId ?? 0;
-    const hasSection = sections.some((s) => s.id === firstSectionId);
-    const hasVisibleTask = allTasks.some((t) => lastCreatedBatch.ids.includes(t.id));
-    const batchIds = lastCreatedBatch.ids;
+  useCreatedBatchFocus({
+    batch: lastCreatedBatch,
+    isModalOpen,
+    isReady: hasCreatedSection && hasVisibleCreatedTask,
+    onConsume: onConsumeCreatedBatch,
+    onFocus: (batchIds) => {
+      if (createdSectionId === null) return;
+      setAutoExpandTaskIds(batchIds);
+      scrollToProperty(createdSectionId);
 
-    onConsumeCreatedBatch?.();
-    if (!hasSection || !hasVisibleTask) return;
-
-    scrollToProperty(firstSectionId);
-
-    const rafId = window.requestAnimationFrame(() => {
-      const propScrollEl = document.querySelector<HTMLElement>(
-        `[data-property-scroll="${firstSectionId}"]`
-      );
-      scrollContainersAndHighlightTasks({
-        horizontalEl: railRef.current,
-        verticalEl: propScrollEl,
-        taskIds: batchIds,
+      window.requestAnimationFrame(() => {
+        const propScrollEl = document.querySelector<HTMLElement>(
+          `[data-property-scroll="${createdSectionId}"]`
+        );
+        scrollContainersAndHighlightTasks({
+          horizontalEl: railRef.current,
+          verticalEl: propScrollEl,
+          taskIds: batchIds,
+        });
       });
-    });
-
-    return () => window.cancelAnimationFrame(rafId);
-  }, [lastCreatedBatch, isModalOpen, sections, allTasks, scrollToProperty, onConsumeCreatedBatch]);
+    },
+  });
 
   if (allSections.length === 0) {
     return (
@@ -610,6 +621,7 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({
               onAssignTask={onAssignTask}
               onQuickUpdateTask={onQuickUpdateTask}
               onToggleStar={onToggleStar}
+              autoExpandTaskIds={autoExpandTaskIds}
             />
           ))}
         </div>

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Task, TaskGroupPage, TaskPriority, TaskStatus, User } from '../types';
 import { TaskCard } from './TaskCard';
 import { useCardDragAndDrop } from '../hooks/useCardDragAndDrop';
+import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
 import {
   CreatedTaskBatch,
   getScrollBehavior,
@@ -80,6 +81,7 @@ interface KanbanColumnViewProps {
   onAssignTask?: (taskId: number, userId: number | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
   onToggleStar?: (taskId: number) => void;
+  autoExpandTaskIds?: number[];
 }
 
 const KanbanColumnView: React.FC<KanbanColumnViewProps> = React.memo(({
@@ -112,6 +114,7 @@ const KanbanColumnView: React.FC<KanbanColumnViewProps> = React.memo(({
   onAssignTask,
   onQuickUpdateTask,
   onToggleStar,
+  autoExpandTaskIds = [],
 }) => {
   const colScrollRef = useRef<HTMLDivElement>(null);
   const handleLoadMoreCol = useCallback(() => onLoadMore(col.id), [onLoadMore, col.id]);
@@ -190,6 +193,7 @@ const KanbanColumnView: React.FC<KanbanColumnViewProps> = React.memo(({
                   onDropOnCard={onDropOnCard}
                   dropIndicator={indicator}
                   isDragging={draggedTaskId === task.id}
+                  autoExpandSubtasks={autoExpandTaskIds.includes(task.id)}
                 />
               );
             })}
@@ -247,6 +251,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const showQuickAddButtons =
     canAddTasks !== undefined ? canAddTasks : (!isReadOnly && currentUser?.role === 'admin');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [autoExpandTaskIds, setAutoExpandTaskIds] = useState<number[]>([]);
 
   const visibleColumns = useMemo(
     () => COLUMNS.filter((col) => !hiddenStatuses.includes(col.id)),
@@ -294,42 +299,48 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     return 'md:grid-cols-2 lg:grid-cols-4';
   };
 
-  useEffect(() => {
-    if (!lastCreatedBatch || isModalOpen) return;
+  const createdTargetStatus: TaskStatus =
+    lastCreatedBatch?.status === 'pending' ? 'todo' : (lastCreatedBatch?.status ?? 'todo');
+  const createdColIdx = useMemo(
+    () => (lastCreatedBatch ? visibleColumns.findIndex((c) => c.id === createdTargetStatus) : -1),
+    [lastCreatedBatch, visibleColumns, createdTargetStatus]
+  );
+  const hasVisibleCreatedTask = useMemo(
+    () => !!lastCreatedBatch && allTasks.some((t) => lastCreatedBatch.ids.includes(t.id)),
+    [lastCreatedBatch, allTasks]
+  );
 
-    const targetStatus: TaskStatus =
-      lastCreatedBatch.status === 'pending' ? 'todo' : lastCreatedBatch.status;
-    const colIdx = visibleColumns.findIndex((c) => c.id === targetStatus);
-    const hasVisibleTask = allTasks.some((t) => lastCreatedBatch.ids.includes(t.id));
-    const batchIds = lastCreatedBatch.ids;
+  useCreatedBatchFocus({
+    batch: lastCreatedBatch,
+    isModalOpen,
+    isReady: createdColIdx !== -1 && hasVisibleCreatedTask,
+    onConsume: onConsumeCreatedBatch,
+    onFocus: (batchIds) => {
+      setAutoExpandTaskIds(batchIds);
 
-    onConsumeCreatedBatch?.();
-    if (colIdx === -1 || !hasVisibleTask) return;
+      const isMobile = window.innerWidth < 768;
+      const container = scrollContainerRef.current;
+      if (isMobile && container && createdColIdx !== -1) {
+        const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+        const targetLeft =
+          visibleColumns.length > 1
+            ? Math.round((createdColIdx / (visibleColumns.length - 1)) * maxScroll)
+            : 0;
+        container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
+      }
 
-    const isMobile = window.innerWidth < 768;
-    const container = scrollContainerRef.current;
-    if (isMobile && container) {
-      const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
-      const targetLeft =
-        visibleColumns.length > 1
-          ? Math.round((colIdx / (visibleColumns.length - 1)) * maxScroll)
-          : 0;
-      container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
-    }
-
-    const rafId = window.requestAnimationFrame(() => {
-      const colScrollEl = document.querySelector<HTMLElement>(
-        `[data-kanban-col-scroll="${targetStatus}"]`
-      );
-      scrollContainersAndHighlightTasks({
-        horizontalEl: isMobile ? container : null,
-        verticalEl: colScrollEl,
-        taskIds: batchIds,
+      window.requestAnimationFrame(() => {
+        const colScrollEl = document.querySelector<HTMLElement>(
+          `[data-kanban-col-scroll="${createdTargetStatus}"]`
+        );
+        scrollContainersAndHighlightTasks({
+          horizontalEl: isMobile ? container : null,
+          verticalEl: colScrollEl,
+          taskIds: batchIds,
+        });
       });
-    });
-
-    return () => window.cancelAnimationFrame(rafId);
-  }, [lastCreatedBatch, isModalOpen, allTasks, visibleColumns, onConsumeCreatedBatch]);
+    },
+  });
 
   if (visibleColumns.length === 0) {
     return (
@@ -390,6 +401,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               onAssignTask={onAssignTask}
               onQuickUpdateTask={onQuickUpdateTask}
               onToggleStar={onToggleStar}
+              autoExpandTaskIds={autoExpandTaskIds}
             />
           );
         })}
