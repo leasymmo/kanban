@@ -31,7 +31,7 @@ const DockTooltip: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 );
 
 const DockSeparator: React.FC = () => (
-  <span aria-hidden="true" className="w-px h-6 lg:w-6 lg:h-px bg-[var(--cdh-border-hairline)] shrink-0" />
+  <span aria-hidden="true" className="w-px h-5 lg:w-5 lg:h-px bg-[var(--cdh-border-hairline)] shrink-0" />
 );
 
 const DockPoolButton: React.FC<{
@@ -44,7 +44,7 @@ const DockPoolButton: React.FC<{
     onClick={onClick}
     aria-label="Afficher les tâches à attribuer"
     aria-current={isActive ? 'location' : undefined}
-    className={`group relative w-11 h-11 rounded-full shrink-0 flex items-center justify-center transition-all motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+    className={`group relative w-10 h-10 rounded-full shrink-0 flex items-center justify-center transition-all motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
       isActive
         ? 'bg-[var(--cdh-warning-soft)] ring-2 ring-[var(--cdh-warning-accent)] text-[var(--cdh-warning)]'
         : 'text-[var(--cdh-text-secondary)] hover:bg-[var(--cdh-surface-control)] hover:text-[var(--cdh-warning)]'
@@ -84,7 +84,7 @@ const DockUserAnchorButton: React.FC<{
     onClick={onClick}
     aria-label={`Intervenant : ${user.name}`}
     aria-current={isActive ? 'location' : undefined}
-    className={`group relative w-11 h-11 rounded-full shrink-0 flex items-center justify-center transition-all motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+    className={`group relative w-10 h-10 rounded-full shrink-0 flex items-center justify-center transition-all motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
       isActive
         ? 'bg-[var(--cdh-accent-soft)] ring-2 ring-[var(--cdh-accent)]'
         : 'hover:bg-[var(--cdh-surface-control)] opacity-90 hover:opacity-100'
@@ -117,7 +117,7 @@ const DockAddPendingTaskButton: React.FC<{ onClick: () => void }> = ({ onClick }
     aria-label="Ajouter une tâche en attente"
     aria-keyshortcuts="n + ="
     title="Ajouter une tâche en attente (N, + ou =)"
-    className="group relative w-11 h-11 rounded-full shrink-0 flex items-center justify-center transition-all motion-reduce:transition-none cursor-pointer hover:bg-[var(--cdh-accent-soft)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
+    className="group relative w-10 h-10 rounded-full shrink-0 flex items-center justify-center transition-all motion-reduce:transition-none cursor-pointer hover:bg-[var(--cdh-accent-soft)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
   >
     <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--cdh-accent)] hover:bg-[var(--cdh-accent-hover)] text-white shadow-sm group-hover:scale-105 active:scale-95 transition-transform motion-reduce:transition-none">
       <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />

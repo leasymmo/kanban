@@ -98,6 +98,7 @@ Tous les tokens sont centralisés dans :
 | **`control-lg`** *(actions majeures)* | **`44px`** (`min-h-[44px]`) | **`44px`** (`min-h-[44px]`) | `cdh-lg` (`14px`) | `14px` | Boutons `lg`, écrans de connexion, CTA principaux |
 | **Segmented Control** | Conteneur `38px` (`p-[3px]` + items `32px`) | Conteneur `34px` (`p-[3px]` + items `28px`) | Conteneur `cdh-md` / Item `cdh-sm` | `12px–12.5px` (`600`) | Navigation principale (`Navbar`), étapes Réunion (`MeetingHeader`), onglets Admin |
 | **Barres flottantes (`Layer 3`)** | `px-2.5 py-2` (Navbar `h-12`) | `px-3 py-2` (Navbar `h-14`) | `cdh-xl` (`18px`) | — | `Navbar`, `TasksToolbar`, `QuestionsToolbar`, `MeetingHeader` |
+| **Docks flottants (`Layer 4`)** | Épaisseur `52px` (`p-1.5` + items `40px`) | Épaisseur `52px` (`p-1.5` + items `40px`) | `full` (`9999px`) | `12px` | `MeetingControlDock`, `VoiceAssistantDock` (idle, écoute, analyse) |
 | **Gouttière de page** | `max-w-7xl mx-auto px-3` | `max-w-7xl mx-auto px-6 lg:px-8` | — | — | Alignement vertical strict entre `Navbar` et `<main>` |
 
 ---

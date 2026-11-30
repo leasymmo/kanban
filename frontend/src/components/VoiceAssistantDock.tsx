@@ -45,9 +45,9 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
       <div
         role="status"
         aria-live="polite"
-        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] max-w-[calc(100vw-1.5rem)] cdh-glass-overlay rounded-full pl-3.5 pr-2 py-2 flex items-center gap-2.5 shadow-lg border border-[var(--cdh-accent)]/30"
+        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] max-w-[calc(100vw-1.5rem)] cdh-glass-overlay rounded-full pl-3 pr-1.5 py-1.5 flex items-center gap-2.5 shadow-lg border border-[var(--cdh-accent)]/30"
       >
-        <span className="w-7 h-7 rounded-full bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] flex items-center justify-center shrink-0">
+        <span className="w-8 h-8 rounded-full bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] flex items-center justify-center shrink-0">
           <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.25} />
         </span>
         <div className="flex flex-col leading-tight pr-1 min-w-0">
@@ -67,7 +67,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           onClick={onCancel}
           aria-label="Annuler l'analyse vocale"
           title="Annuler"
-          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer touch-manipulation"
+          className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer touch-manipulation"
         >
           <X className="w-4 h-4" strokeWidth={2} />
         </button>
@@ -86,7 +86,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
       <div
         role="status"
         aria-live="polite"
-        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] max-w-[calc(100vw-1.5rem)] cdh-glass-overlay rounded-full pl-3 pr-2 py-1.5 flex items-center gap-2.5 shadow-lg border border-[var(--cdh-danger-accent)]/40"
+        className="fixed z-40 right-3 sm:right-6 bottom-[max(1rem,env(safe-area-inset-bottom))] max-w-[calc(100vw-1.5rem)] cdh-glass-overlay rounded-full pl-3.5 pr-1.5 py-1.5 flex items-center gap-2 shadow-lg border border-[var(--cdh-danger-accent)]/40"
       >
         <span className="relative flex h-3 w-3 shrink-0" aria-hidden="true">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--cdh-danger-accent)] opacity-75" />
@@ -107,7 +107,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           onClick={onCancel}
           aria-label="Annuler l'enregistrement"
           title="Annuler (Échap)"
-          className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer touch-manipulation"
+          className="w-10 h-10 rounded-full flex items-center justify-center text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] transition-colors cursor-pointer touch-manipulation"
         >
           <X className="w-4 h-4" strokeWidth={2} />
         </button>
@@ -117,7 +117,7 @@ export const VoiceAssistantDock: React.FC<VoiceAssistantDockProps> = ({
           onClick={onStopAndSend}
           aria-label="Arrêter et analyser la dictée"
           title="Terminer et analyser"
-          className="h-8 px-3 rounded-full bg-[var(--cdh-accent)] hover:bg-[var(--cdh-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer touch-manipulation"
+          className="h-10 px-3.5 rounded-full bg-[var(--cdh-accent)] hover:bg-[var(--cdh-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer touch-manipulation"
         >
           <Send className="w-3.5 h-3.5" strokeWidth={2.25} />
           <span>Analyser</span>
