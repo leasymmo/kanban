@@ -160,7 +160,7 @@ export function triggerHaloOnElement(el: HTMLElement, _tone: TaskHaloTone = 'acc
     }
   }
 
-  const durationMs = prefersReducedMotion() ? 450 : 750;
+  const durationMs = prefersReducedMotion() ? 920 : 2250;
   const timer = window.setTimeout(() => {
     el.classList.remove('cdh-task-halo');
     haloTimers.delete(el);
@@ -174,11 +174,12 @@ function triggerEnterOnElement(el: HTMLElement): void {
   enterAnimations.get(el)?.cancel();
   const anim = el.animate(
     [
-      { opacity: 0.35, transform: 'translate3d(0, 4px, 0) scale(0.975)' },
+      { opacity: 0.4, transform: 'translate3d(0, 6px, 0) scale(0.975)' },
+      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1.012)', offset: 0.45 },
       { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
     ],
     {
-      duration: 210,
+      duration: 420,
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
     }
   );
@@ -403,7 +404,12 @@ export function scrollContainersAndHighlightTasks(options: {
     lastTop = curTop;
     lastLeft = curLeft;
 
-    if ((settledFrames >= 2 && elapsed >= 80) || elapsed >= 600) {
+    const firstEl = findVisibleEntityCard(taskIds[0], entityAttr);
+    const isInView = firstEl
+      ? isVisibleInScrollAncestors(firstEl, firstEl.getBoundingClientRect())
+      : true;
+
+    if ((settledFrames >= 2 && isInView && elapsed >= 80) || elapsed >= 1200) {
       playHighlights();
       return;
     }
