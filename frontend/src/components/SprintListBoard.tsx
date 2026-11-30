@@ -2,10 +2,12 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { PaginationMeta, Task, TaskPriority, TaskStatus, User } from '../types';
 import {
   CreatedTaskBatch,
+  computeEdgeAlignedDelta,
   findVisibleTaskCard,
   getScrollBehavior,
+  playAppearHighlight,
   prefersReducedMotion,
-  scrollContainersAndHighlightTasks,
+  waitForContainerScrollAndRun,
 } from '../utils/taskMotion';
 import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -98,7 +100,7 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
   const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
   const [closingTaskId, setClosingTaskId] = useState<number | null>(null);
   const prevExpandedIdRef = useRef<number | null>(null);
-  const skipNextExpandScrollRef = useRef<number | null>(null);
+  const pendingHighlightIdsRef = useRef<number[] | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
 
@@ -130,20 +132,8 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
     isReady: hasVisibleCreatedTask,
     onConsume: onConsumeCreatedBatch,
     onFocus: (taskIds) => {
-      skipNextExpandScrollRef.current = taskIds[0];
+      pendingHighlightIdsRef.current = taskIds;
       setExpandedTaskId(taskIds[0]);
-      window.requestAnimationFrame(() => {
-        const headerClearance =
-          isDesktop && stickyHeaderRef.current
-            ? stickyHeaderRef.current.getBoundingClientRect().height + 6
-            : 8;
-        scrollContainersAndHighlightTasks({
-          verticalEl: boardRef.current,
-          taskIds,
-          stickyTopOffset: headerClearance,
-          settleMinMs: prefersReducedMotion() ? 25 : 300,
-        });
-      });
     },
   });
 
@@ -151,15 +141,18 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
     setExpandedTaskId((prev) => (prev === taskId ? null : taskId));
   }, []);
 
-  // Auto-scroll lors de l'ouverture d'un accordéon
+  // Action unique d'expansion : prédit la hauteur finale pour scroller en 1 seul mouvement fluide,
+  // puis vérifie à la stabilisation (sans interrompre le smooth scroll) et joue le halo si demandé.
   useEffect(() => {
     const prevId = prevExpandedIdRef.current;
     prevExpandedIdRef.current = expandedTaskId;
 
     if (expandedTaskId === null) return;
-    if (skipNextExpandScrollRef.current === expandedTaskId) {
-      skipNextExpandScrollRef.current = null;
-      return;
+
+    const highlightIds = pendingHighlightIdsRef.current;
+    const shouldHighlight = !!highlightIds && highlightIds.includes(expandedTaskId);
+    if (shouldHighlight) {
+      pendingHighlightIdsRef.current = null;
     }
 
     const ensureExpandedCardVisible = (usePrediction: boolean) => {
@@ -172,13 +165,13 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
         stickyHeaderRef.current && window.innerWidth >= 768
           ? stickyHeaderRef.current.getBoundingClientRect().height + 6
           : 8;
-      const visibleTop = boardRect.top + headerClearance;
-      const visibleBottom = boardRect.bottom - 8;
-      const availableHeight = Math.max(0, visibleBottom - visibleTop);
+      const visibleTop = Math.max(boardRect.top + headerClearance, 8);
+      const visibleBottom = Math.min(boardRect.bottom - 8, window.innerHeight - 8);
 
       const cardRect = cardEl.getBoundingClientRect();
       let targetTopEdge = cardRect.top;
       let targetBottomEdge = cardRect.bottom;
+      let predictedGrowth = 0;
 
       if (usePrediction) {
         let collapsedAboveOffset = 0;
@@ -198,36 +191,63 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
         const contentEl = cardEl.querySelector<HTMLElement>('.cdh-accordion-content');
         const currentPanelH = panelEl?.getBoundingClientRect().height ?? 0;
         const fullContentH = contentEl?.offsetHeight ?? currentPanelH;
+        predictedGrowth = Math.max(0, fullContentH - currentPanelH) - collapsedAboveOffset;
 
         targetTopEdge = cardRect.top - collapsedAboveOffset;
         targetBottomEdge = targetTopEdge + (cardRect.height - currentPanelH) + fullContentH;
       }
 
-      const cardHeight = targetBottomEdge - targetTopEdge;
-      let delta = 0;
-
-      if (targetTopEdge < visibleTop - 1 || cardHeight > availableHeight) {
-        delta = targetTopEdge - visibleTop;
-      } else if (targetBottomEdge > visibleBottom + 1) {
-        delta = targetBottomEdge - visibleBottom;
-      }
+      const delta = computeEdgeAlignedDelta(
+        {
+          top: targetTopEdge,
+          bottom: targetBottomEdge,
+          height: targetBottomEdge - targetTopEdge,
+        },
+        visibleTop,
+        visibleBottom
+      );
 
       if (Math.abs(delta) > 2) {
-        const maxScroll = Math.max(0, board.scrollHeight - board.clientHeight);
-        const nextTop = Math.max(0, Math.min(maxScroll, board.scrollTop + delta));
+        const predictedMaxScroll = Math.max(
+          0,
+          board.scrollHeight + predictedGrowth - board.clientHeight
+        );
+        const nextTop = Math.max(0, Math.min(predictedMaxScroll, board.scrollTop + delta));
         if (Math.abs(nextTop - board.scrollTop) > 2) {
-          board.scrollTo({ top: nextTop, behavior: getScrollBehavior() });
+          board.scrollTo({
+            top: nextTop,
+            behavior:
+              usePrediction || Math.abs(delta) > 28 ? getScrollBehavior() : 'auto',
+          });
         }
       }
     };
 
-    const rafId = window.requestAnimationFrame(() => ensureExpandedCardVisible(true));
-    const settleDelay = prefersReducedMotion() ? 25 : 300;
-    const settleTimer = window.setTimeout(() => ensureExpandedCardVisible(false), settleDelay);
+    let cancelSettle: (() => void) | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      ensureExpandedCardVisible(true);
+      const settleDelay = prefersReducedMotion() ? 25 : 300;
+      cancelSettle = waitForContainerScrollAndRun({
+        verticalEl: boardRef.current,
+        minDurationMs: settleDelay,
+        maxDurationMs: 1400,
+        onSettled: () => {
+          ensureExpandedCardVisible(false);
+          if (shouldHighlight && highlightIds) {
+            highlightIds.forEach((id) => {
+              const el = findVisibleTaskCard(id);
+              if (el && el.isConnected) {
+                playAppearHighlight(el, 'accent');
+              }
+            });
+          }
+        },
+      });
+    });
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(settleTimer);
+      cancelSettle?.();
     };
   }, [expandedTaskId]);
 

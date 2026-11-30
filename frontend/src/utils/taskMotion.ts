@@ -419,9 +419,45 @@ function triggerEnterOnElement(el: HTMLElement): void {
   anim.finished.then(cleanup, cleanup);
 }
 
-function playAppearHighlight(el: HTMLElement, tone: TaskHaloTone): void {
+export function playAppearHighlight(el: HTMLElement, tone: TaskHaloTone = 'accent'): void {
   triggerEnterOnElement(el);
   triggerHaloOnElement(el, tone);
+}
+
+/**
+ * Attend la stabilisation d'un scroll (et d'une éventuelle transition de layout `minDurationMs`)
+ * sans déclencher de scroll concurrent, puis exécute `onSettled` (ex: recalage final + halo).
+ */
+export function waitForContainerScrollAndRun(options: {
+  verticalEl?: HTMLElement | null;
+  horizontalEl?: HTMLElement | null;
+  minDurationMs?: number;
+  maxDurationMs?: number;
+  onSettled: () => void;
+}): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const {
+    verticalEl = null,
+    horizontalEl = null,
+    minDurationMs = 80,
+    maxDurationMs = 1200,
+    onSettled,
+  } = options;
+
+  if (prefersReducedMotion()) {
+    const rafId = window.requestAnimationFrame(onSettled);
+    return () => window.cancelAnimationFrame(rafId);
+  }
+
+  return waitForScrollSettle({
+    readPosition: () => ({
+      x: horizontalEl ? horizontalEl.scrollLeft : window.scrollX,
+      y: verticalEl ? verticalEl.scrollTop : window.scrollY,
+    }),
+    minDurationMs,
+    maxDurationMs,
+    onSettled,
+  });
 }
 
 function spawnDepartureGhost(snapshot: TaskDepartureSnapshot): void {

@@ -336,7 +336,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         const colEl = document.getElementById(`kanban-col-${createdTargetStatus}`);
         scrollHorizontalContainerToElement(container, colEl, scrollInsideColumn);
       } else {
-        scrollInsideColumn();
+        window.requestAnimationFrame(scrollInsideColumn);
       }
     },
   });
