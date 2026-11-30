@@ -818,16 +818,19 @@ export const App: React.FC = () => {
   // Si une question est créée hors de l'onglet Questions (ex: Vue Réunion), scroller et jouer le halo
   useEffect(() => {
     if (!lastCreatedQuestionBatch || isQuestionModalOpen || activeTab === 'questions') return;
-    consumeLastCreatedQuestionBatch();
     const ids = lastCreatedQuestionBatch.ids;
     const rafId = window.requestAnimationFrame(() => {
+      consumeLastCreatedQuestionBatch();
       scrollContainersAndHighlightTasks({
         taskIds: ids,
         entityAttr: 'data-question-card-id',
         targetMode: 'first-task',
       });
     });
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      if (lastCreatedQuestionBatch === null) return;
+      window.cancelAnimationFrame(rafId);
+    };
   }, [lastCreatedQuestionBatch, isQuestionModalOpen, activeTab, consumeLastCreatedQuestionBatch]);
 
   // Si une tâche est créée hors de l'onglet Tâches, consommer le batch pour jouer le halo sur la vue active

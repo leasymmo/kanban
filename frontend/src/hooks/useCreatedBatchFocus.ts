@@ -23,17 +23,32 @@ export function useCreatedBatchFocus({
   onConsumeRef.current = onConsume;
   const onFocusRef = useRef(onFocus);
   onFocusRef.current = onFocus;
+  const consumedSeqRef = useRef<number | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!batch || isModalOpen || !isReady || batch.ids.length === 0) return;
+    if (consumedSeqRef.current === batch.seq) return;
+    consumedSeqRef.current = batch.seq;
 
     const batchIds = batch.ids;
-    onConsumeRef.current?.();
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
+    }
 
-    const rafId = window.requestAnimationFrame(() => {
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      onConsumeRef.current?.();
       onFocusRef.current(batchIds);
     });
-
-    return () => window.cancelAnimationFrame(rafId);
   }, [batch, isModalOpen, isReady]);
 }

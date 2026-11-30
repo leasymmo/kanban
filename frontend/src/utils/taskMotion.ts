@@ -48,11 +48,21 @@ export function scrollHorizontalContainerToElement(
     return () => {};
   }
 
+  const prevSnap = container.style.scrollSnapType;
+  container.style.scrollSnapType = 'none';
   container.scrollTo({ left: targetLeft, behavior: getScrollBehavior() });
 
+  const finish = () => {
+    container.style.scrollSnapType = prevSnap;
+    onSettled();
+  };
+
   if (prefersReducedMotion()) {
-    const rafId = window.requestAnimationFrame(onSettled);
-    return () => window.cancelAnimationFrame(rafId);
+    const rafId = window.requestAnimationFrame(finish);
+    return () => {
+      container.style.scrollSnapType = prevSnap;
+      window.cancelAnimationFrame(rafId);
+    };
   }
 
   const start = performance.now();
@@ -71,7 +81,7 @@ export function scrollHorizontalContainerToElement(
 
     const nearTarget = Math.abs(curLeft - targetLeft) <= 4;
     if ((settledFrames >= 2 && (nearTarget || elapsed >= 120)) || elapsed >= 750) {
-      onSettled();
+      finish();
       return;
     }
     rafId = window.requestAnimationFrame(checkSettled);
@@ -80,6 +90,7 @@ export function scrollHorizontalContainerToElement(
   rafId = window.requestAnimationFrame(checkSettled);
   return () => {
     cancelled = true;
+    container.style.scrollSnapType = prevSnap;
     window.cancelAnimationFrame(rafId);
   };
 }
