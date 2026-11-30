@@ -29,8 +29,8 @@ export const ToastProvider: React.FC<{
 
   const showToast = useCallback((message: string, type: ToastType = 'info') => {
     const id = ++toastIdRef.current;
-    setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
-    const duration = type === 'error' ? 5500 : 3200;
+    setToasts((prev) => [...prev.slice(-1), { id, type, message }]);
+    const duration = type === 'error' ? 4200 : 2200;
     const timer = window.setTimeout(() => {
       toastTimersRef.current.delete(id);
       setToasts((prev) => prev.filter((t) => t.id !== id));

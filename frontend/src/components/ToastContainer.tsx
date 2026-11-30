@@ -17,24 +17,27 @@ interface ToastContainerProps {
 
 const TOAST_STYLES: Record<
   ToastType,
-  { iconWrap: string; icon: React.ReactNode; role: 'status' | 'alert'; borderAccent: string }
+  { iconColor: string; textColor: string; border: string; icon: React.ReactNode; role: 'status' | 'alert' }
 > = {
   success: {
-    iconWrap: 'bg-[var(--cdh-success-soft)] text-[var(--cdh-success)]',
-    borderAccent: 'border-[var(--cdh-success-accent)]/30',
-    icon: <CheckCircle2 className="w-4 h-4" strokeWidth={2.25} />,
+    iconColor: 'text-[var(--cdh-success)]/85',
+    textColor: 'text-[var(--cdh-text-secondary)]',
+    border: 'border-[var(--cdh-border-hairline)]',
+    icon: <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} />,
     role: 'status'
   },
   error: {
-    iconWrap: 'bg-[var(--cdh-danger-soft)] text-[var(--cdh-danger)]',
-    borderAccent: 'border-[var(--cdh-danger-accent)]/35',
-    icon: <AlertCircle className="w-4 h-4" strokeWidth={2.25} />,
+    iconColor: 'text-[var(--cdh-danger)]',
+    textColor: 'text-[var(--cdh-text-primary)]',
+    border: 'border-[var(--cdh-danger-accent)]/25',
+    icon: <AlertCircle className="w-3.5 h-3.5" strokeWidth={2} />,
     role: 'alert'
   },
   info: {
-    iconWrap: 'bg-[var(--cdh-info-soft)] text-[var(--cdh-info)]',
-    borderAccent: 'border-[var(--cdh-accent)]/25',
-    icon: <Info className="w-4 h-4" strokeWidth={2.25} />,
+    iconColor: 'text-[var(--cdh-info)]/85',
+    textColor: 'text-[var(--cdh-text-secondary)]',
+    border: 'border-[var(--cdh-border-hairline)]',
+    icon: <Info className="w-3.5 h-3.5" strokeWidth={2} />,
     role: 'status'
   }
 };
@@ -50,9 +53,9 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
     <div
       className={`fixed z-[60] ${
         hasBottomDock
-          ? 'bottom-[max(5.25rem,calc(4.5rem+env(safe-area-inset-bottom)))]'
-          : 'bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-5'
-      } left-3 right-3 sm:left-auto sm:right-5 sm:w-full sm:max-w-sm flex flex-col gap-2 pointer-events-none`}
+          ? 'bottom-[max(4.75rem,calc(4.15rem+env(safe-area-inset-bottom)))] sm:bottom-[4.75rem]'
+          : 'bottom-[max(0.875rem,env(safe-area-inset-bottom))] sm:bottom-4'
+      } left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-5 w-max max-w-[calc(100vw-2rem)] sm:max-w-xs flex flex-col items-center sm:items-end gap-1.5 pointer-events-none`}
     >
       {toasts.map((toast) => {
         const style = TOAST_STYLES[toast.type];
@@ -62,21 +65,21 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({
             role={style.role}
             aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
             aria-atomic="true"
-            className={`pointer-events-auto cdh-glass-overlay ${style.borderAccent} rounded-cdh-xl p-3 flex items-start gap-2.5 animate-toast-in transition-all`}
+            className={`pointer-events-auto bg-[var(--cdh-surface-chrome)] backdrop-blur-md border ${style.border} shadow-[var(--cdh-shadow-card)] rounded-2xl px-3 py-1.5 flex items-center gap-2 max-w-full animate-toast-in motion-reduce:animate-none transition-opacity`}
           >
-            <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${style.iconWrap}`}>
+            <span className={`flex items-center justify-center shrink-0 ${style.iconColor}`} aria-hidden="true">
               {style.icon}
             </span>
-            <p className="text-[12.5px] font-medium leading-snug text-[var(--cdh-text-primary)] flex-1 pt-0.5 break-words">
+            <p className={`text-[12px] font-medium leading-snug ${style.textColor} min-w-0 break-words`}>
               {toast.message}
             </p>
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label="Fermer la notification"
-              className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full cursor-pointer shrink-0 transition-colors active:scale-95 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control)]"
+              className="p-1 -mr-1 flex items-center justify-center rounded-full cursor-pointer shrink-0 transition-opacity active:scale-95 text-[var(--cdh-text-tertiary)] opacity-60 hover:opacity-100 hover:text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
             >
-              <X className="w-3.5 h-3.5" strokeWidth={2} />
+              <X className="w-3 h-3" strokeWidth={2} />
             </button>
           </div>
         );
