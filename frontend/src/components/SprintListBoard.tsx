@@ -98,6 +98,7 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
   const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
   const [closingTaskId, setClosingTaskId] = useState<number | null>(null);
   const prevExpandedIdRef = useRef<number | null>(null);
+  const skipNextExpandScrollRef = useRef<number | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
 
@@ -129,6 +130,7 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
     isReady: hasVisibleCreatedTask,
     onConsume: onConsumeCreatedBatch,
     onFocus: (taskIds) => {
+      skipNextExpandScrollRef.current = taskIds[0];
       setExpandedTaskId(taskIds[0]);
       window.requestAnimationFrame(() => {
         scrollContainersAndHighlightTasks({
@@ -151,6 +153,10 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
     prevExpandedIdRef.current = expandedTaskId;
 
     if (expandedTaskId === null) return;
+    if (skipNextExpandScrollRef.current === expandedTaskId) {
+      skipNextExpandScrollRef.current = null;
+      return;
+    }
 
     const ensureExpandedCardVisible = (usePrediction: boolean) => {
       const board = boardRef.current;

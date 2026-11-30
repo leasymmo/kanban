@@ -134,6 +134,7 @@ export function usePaginatedTasks({
   const effectiveCriteriaRef = useRef(effectiveCriteria);
   effectiveCriteriaRef.current = effectiveCriteria;
   activeSignatureRef.current = querySignature;
+  const pendingCreatedTasksRef = useRef<Task[]>([]);
 
   const cancelPendingMoreRequests = useCallback(() => {
     columnAbortRefs.current.forEach((ctrl) => ctrl.abort());
@@ -156,7 +157,26 @@ export function usePaginatedTasks({
         setListItems([]);
         setListPagination(EMPTY_LIST_PAGINATION);
       } else {
-        setListItems(res.data || []);
+        setListItems(() => {
+          const base = res.data || [];
+          const crit = effectiveCriteriaRef.current;
+          if (pendingCreatedTasksRef.current.length === 0) return base;
+          const pendingForCrit = pendingCreatedTasksRef.current.filter((t) => {
+            if (!crit) return true;
+            if (crit.hiddenStatuses.includes(t.status as TaskStatus)) return false;
+            if (crit.hiddenPriorities.includes(t.priority)) return false;
+            if (crit.hiddenPropertyIds.includes(t.property_id ?? 0)) return false;
+            if (crit.starredOnly && !t.is_starred) return false;
+            if (crit.unplannedOnly && !t.is_unplanned) return false;
+            if (typeof crit.taskFilter === 'number' && t.assigned_to !== crit.taskFilter) return false;
+            return true;
+          });
+          pendingCreatedTasksRef.current = [];
+          if (pendingForCrit.length === 0) return base;
+          return crit?.listSortBy === 'created_at' && crit.listSortDir === 'desc'
+            ? mergeUniqueTasks(pendingForCrit, base)
+            : mergeUniqueTasks(base, pendingForCrit);
+        });
         setListPagination(res.pagination || EMPTY_LIST_PAGINATION);
         if (targetViewMode === 'list') {
           setGroups({});
@@ -190,6 +210,7 @@ export function usePaginatedTasks({
     lastLoadedSprintRef.current = null;
     setGroups({});
     setListItems([]);
+    pendingCreatedTasksRef.current = [];
     setListPagination(EMPTY_LIST_PAGINATION);
     setFacets(EMPTY_FACETS);
     setIsLoadingInitial(false);
@@ -691,16 +712,26 @@ export function usePaginatedTasks({
       if (activeBoardTasks.length === 0) return;
 
       const crit = effectiveCriteriaRef.current;
-      const matching = activeBoardTasks.filter((t) => {
-        if (!crit) return true;
-        if (crit.hiddenStatuses.includes(t.status as TaskStatus)) return false;
-        if (crit.hiddenPriorities.includes(t.priority)) return false;
-        if (crit.hiddenPropertyIds.includes(t.property_id ?? 0)) return false;
-        if (crit.starredOnly && !t.is_starred) return false;
-        if (crit.unplannedOnly && !t.is_unplanned) return false;
-        if (typeof crit.taskFilter === 'number' && t.assigned_to !== crit.taskFilter) return false;
-        return true;
-      });
+      const matching: Task[] = [];
+      const deferred: Task[] = [];
+      for (const t of activeBoardTasks) {
+        const isMatch =
+          !crit ||
+          (!crit.hiddenStatuses.includes(t.status as TaskStatus) &&
+            !crit.hiddenPriorities.includes(t.priority) &&
+            !crit.hiddenPropertyIds.includes(t.property_id ?? 0) &&
+            (!crit.starredOnly || !!t.is_starred) &&
+            (!crit.unplannedOnly || !!t.is_unplanned) &&
+            (typeof crit.taskFilter !== 'number' || t.assigned_to === crit.taskFilter));
+        if (isMatch) {
+          matching.push(t);
+        } else {
+          deferred.push(t);
+        }
+      }
+      if (deferred.length > 0) {
+        pendingCreatedTasksRef.current = deferred;
+      }
 
       if (matching.length > 0) {
         if (crit?.viewMode === 'list') {
