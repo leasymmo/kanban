@@ -400,15 +400,15 @@ Logements: {$propsJson}
 Règles:
 1. {$typeRule}
 2. transcript: transcription fidèle et ponctuée.
-3. title: intitulé concis (<=120 car., sans préfixe « Tâche : » / « Question : »).
-4. description: notes (tâche) ou détails (question), "" si superflu.
+3. title: intitulé court résumant l'objectif global (<=120 car., sans préfixe « Tâche : » / « Question : »). Si plusieurs sous-tâches sont dictées, ne pas les lister dans le titre : résume l'action générale.
+4. description: court résumé ou contexte utile (tâche) ou détails (question), "" si superflu. Si des sous-tâches sont extraites dans subtasks, ne jamais les lister ni les répéter dans description (résumer l'objectif/contexte ou laisser "").
 5. priority: "high" (urgent/bloquant), "low" (secondaire), sinon "medium".
 6. status: "todo" (ou in_progress/blocked/done si précisé).
 7. due_date: YYYY-MM-DD si échéance mentionnée, sinon null.
 8. property_ids & all_properties: ids des logements cités (all_properties=true si tous). Vide/false si question.
 9. assigned_user_id: id associé cité selon droits ci-dessus, sinon null.
 10. is_starred: true uniquement si mise en avant demandée, sinon false.
-11. subtasks: étapes énumérées pour une tâche, sinon [].
+11. subtasks: liste concise des étapes/sous-tâches énumérées pour une tâche (seul champ devant contenir la liste des étapes ; ne pas les recopier dans title ou description), sinon []. Ex: « Préparer l'entrée du studio : vérifier la serrure, changer les piles et tester le code » => title="Préparer l'entrée du studio", description="", subtasks=["Vérifier la serrure","Changer les piles","Tester le code"].
 PROMPT;
     }
 
