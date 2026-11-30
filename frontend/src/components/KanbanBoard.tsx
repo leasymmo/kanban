@@ -328,6 +328,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         scrollContainersAndHighlightTasks({
           verticalEl: colScrollEl,
           taskIds: batchIds,
+          settleMinMs: 120,
         });
       };
 

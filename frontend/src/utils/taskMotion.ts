@@ -205,6 +205,111 @@ function isFullyVisibleInScrollAncestors(el: HTMLElement, rect: DOMRect): boolea
   return checkScrollAncestors(el, rect, true);
 }
 
+function getVisibleVerticalBounds(
+  verticalEl: HTMLElement | null,
+  stickyTopOffset: number
+): { visibleTop: number; visibleBottom: number } {
+  if (verticalEl) {
+    const vRect = verticalEl.getBoundingClientRect();
+    const visibleTop = Math.max(vRect.top + stickyTopOffset, 8);
+    const visibleBottom = Math.min(vRect.bottom - 8, window.innerHeight - 8);
+    return { visibleTop, visibleBottom };
+  }
+
+  const headerEl =
+    typeof document !== 'undefined'
+      ? document.querySelector<HTMLElement>('header.cdh-pwa-header')
+      : null;
+  const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 0;
+  const visibleTop = Math.max(8, headerBottom + stickyTopOffset);
+  const visibleBottom = window.innerHeight - 12;
+  return { visibleTop, visibleBottom };
+}
+
+/**
+ * Calcule le décalage vertical nécessaire pour garantir la visibilité complète de `elRect` :
+ * - si la carte est au-dessus (ou plus haute que le conteneur), colle son haut au haut visible ;
+ * - si la carte est en-dessous, colle son bas au bas visible ;
+ * - si elle est déjà entièrement visible, retourne 0.
+ */
+export function computeEdgeAlignedDelta(
+  elRect: Pick<DOMRect, 'top' | 'bottom' | 'height'>,
+  visibleTop: number,
+  visibleBottom: number
+): number {
+  const availableHeight = Math.max(0, visibleBottom - visibleTop);
+  if (elRect.height > availableHeight) {
+    return elRect.top - visibleTop;
+  }
+  if (elRect.top < visibleTop - 1) {
+    return elRect.top - visibleTop;
+  }
+  if (elRect.bottom > visibleBottom + 1) {
+    return elRect.bottom - visibleBottom;
+  }
+  return 0;
+}
+
+function getVerticalScrollMetrics(verticalEl: HTMLElement | null): {
+  scrollTop: number;
+  maxScroll: number;
+} {
+  if (verticalEl) {
+    return {
+      scrollTop: verticalEl.scrollTop,
+      maxScroll: Math.max(0, verticalEl.scrollHeight - verticalEl.clientHeight),
+    };
+  }
+  return {
+    scrollTop: window.scrollY,
+    maxScroll: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
+  };
+}
+
+function scrollVerticalByEdgeAlignment(
+  verticalEl: HTMLElement | null,
+  cardEl: HTMLElement,
+  stickyTopOffset: number,
+  behavior: ScrollBehavior
+): { scrolled: boolean; remainingDelta: number } {
+  const { visibleTop, visibleBottom } = getVisibleVerticalBounds(verticalEl, stickyTopOffset);
+  const elRect = cardEl.getBoundingClientRect();
+  const delta = computeEdgeAlignedDelta(elRect, visibleTop, visibleBottom);
+  if (Math.abs(delta) <= 2) {
+    return { scrolled: false, remainingDelta: 0 };
+  }
+
+  const { scrollTop, maxScroll } = getVerticalScrollMetrics(verticalEl);
+  if (maxScroll <= 2) {
+    return { scrolled: false, remainingDelta: 0 };
+  }
+
+  const targetTop = Math.max(0, Math.min(maxScroll, scrollTop + delta));
+  if (Math.abs(targetTop - scrollTop) <= 2) {
+    return { scrolled: false, remainingDelta: 0 };
+  }
+
+  if (verticalEl) {
+    verticalEl.scrollTo({ top: targetTop, behavior });
+  } else {
+    window.scrollTo({ top: targetTop, behavior });
+  }
+  return { scrolled: true, remainingDelta: delta };
+}
+
+function findNearestVerticalScrollContainer(el: HTMLElement): HTMLElement | null {
+  let parent = el.parentElement;
+  while (parent && parent !== document.body && parent !== document.documentElement) {
+    const style = window.getComputedStyle(parent);
+    const isScrollableY =
+      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+      parent.scrollHeight > parent.clientHeight + 2;
+    if (isScrollableY) return parent;
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
 export interface TaskDepartureSnapshot {
   rect: DOMRect;
   clone: HTMLElement | null;
@@ -352,34 +457,138 @@ function spawnDepartureGhost(snapshot: TaskDepartureSnapshot): void {
 }
 
 function scrollAndPlayAppear(el: HTMLElement, tone: TaskHaloTone): void {
-  const rect = el.getBoundingClientRect();
-  if (isFullyVisibleInScrollAncestors(el, rect)) {
-    playAppearHighlight(el, tone);
+  const verticalEl = findNearestVerticalScrollContainer(el);
+  const behavior = getScrollBehavior();
+  const { scrolled } = scrollVerticalToCenterOrEdge(verticalEl, el, 12, behavior);
+
+  if (!scrolled || prefersReducedMotion()) {
+    window.requestAnimationFrame(() => playAppearHighlight(el, tone));
     return;
   }
 
-  el.scrollIntoView({
-    behavior: getScrollBehavior(),
-    block: 'center',
-    inline: 'center',
-  });
-
-  if (prefersReducedMotion()) {
-    triggerHaloOnElement(el, tone);
-    return;
-  }
-
-  waitForScrollSettle({
-    readPosition: () => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top };
-    },
-    isConnected: () => el.isConnected,
-    isReadyToFinish: () => isVisibleInScrollAncestors(el, el.getBoundingClientRect()),
+  waitAndVerifyCardVisible({
+    horizontalEl: null,
+    verticalEl,
+    cardSelector: () => (el.isConnected ? el : null),
+    stickyTopOffset: 12,
     minDurationMs: 90,
-    maxDurationMs: 1200,
-    onSettled: () => playAppearHighlight(el, tone),
+    maxDurationMs: 2200,
+    onVisibleAndSettled: () => playAppearHighlight(el, tone),
   });
+}
+
+function scrollVerticalToCenterOrEdge(
+  verticalEl: HTMLElement | null,
+  el: HTMLElement,
+  stickyTopOffset: number,
+  behavior: ScrollBehavior
+): { scrolled: boolean } {
+  const { scrolled } = scrollVerticalByEdgeAlignment(verticalEl, el, stickyTopOffset, behavior);
+  return { scrolled };
+}
+
+function waitAndVerifyCardVisible(options: {
+  horizontalEl: HTMLElement | null;
+  verticalEl: HTMLElement | null;
+  cardSelector: () => HTMLElement | null;
+  stickyTopOffset: number;
+  minDurationMs: number;
+  maxDurationMs: number;
+  onVisibleAndSettled: () => void;
+}): void {
+  const {
+    horizontalEl,
+    verticalEl,
+    cardSelector,
+    stickyTopOffset,
+    minDurationMs,
+    maxDurationMs,
+    onVisibleAndSettled,
+  } = options;
+
+  const start = performance.now();
+  let lastX = horizontalEl ? horizontalEl.scrollLeft : window.scrollX;
+  let lastY = verticalEl ? verticalEl.scrollTop : window.scrollY;
+  let lastCardTop = 0;
+  let lastCardHeight = 0;
+  let settledFrames = 0;
+  let corrections = 0;
+  let lastCorrectionAt = start;
+
+  const initialEl = cardSelector();
+  if (initialEl) {
+    const r = initialEl.getBoundingClientRect();
+    lastCardTop = r.top;
+    lastCardHeight = r.height;
+  }
+
+  const step = () => {
+    const cardEl = cardSelector();
+    if (!cardEl || !cardEl.isConnected) return;
+
+    const now = performance.now();
+    const elapsed = now - start;
+    const curX = horizontalEl ? horizontalEl.scrollLeft : window.scrollX;
+    const curY = verticalEl ? verticalEl.scrollTop : window.scrollY;
+    const curRect = cardEl.getBoundingClientRect();
+
+    const scrollMoved = Math.abs(curX - lastX) > 0.75 || Math.abs(curY - lastY) > 0.75;
+    const cardMovedOrResized =
+      Math.abs(curRect.top - lastCardTop) > 0.75 ||
+      Math.abs(curRect.height - lastCardHeight) > 0.75;
+
+    settledFrames = scrollMoved || cardMovedOrResized ? 0 : settledFrames + 1;
+    lastX = curX;
+    lastY = curY;
+    lastCardTop = curRect.top;
+    lastCardHeight = curRect.height;
+
+    const { visibleTop, visibleBottom } = getVisibleVerticalBounds(verticalEl, stickyTopOffset);
+    const delta = computeEdgeAlignedDelta(curRect, visibleTop, visibleBottom);
+    const isCardVisible = Math.abs(delta) <= 2;
+
+    if (settledFrames >= 2 && elapsed >= minDurationMs) {
+      if (isCardVisible) {
+        onVisibleAndSettled();
+        return;
+      }
+
+      // La carte s'est décalée (ex: content-visibility ou accordéon) : on ajuste le scroll avant de jouer l'animation
+      if (corrections < 6 && now - lastCorrectionAt >= 80) {
+        const adjustBehavior: ScrollBehavior =
+          prefersReducedMotion() || Math.abs(delta) <= 28 ? 'auto' : 'smooth';
+        const { scrolled } = scrollVerticalByEdgeAlignment(
+          verticalEl,
+          cardEl,
+          stickyTopOffset,
+          adjustBehavior
+        );
+        if (scrolled) {
+          corrections += 1;
+          lastCorrectionAt = now;
+          settledFrames = 0;
+          window.requestAnimationFrame(step);
+          return;
+        }
+      }
+
+      onVisibleAndSettled();
+      return;
+    }
+
+    if (elapsed >= maxDurationMs) {
+      // Ultime recalage instantané si nécessaire avant d'animer
+      if (!isCardVisible) {
+        scrollVerticalByEdgeAlignment(verticalEl, cardEl, stickyTopOffset, 'auto');
+      }
+      onVisibleAndSettled();
+      return;
+    }
+
+    window.requestAnimationFrame(step);
+  };
+
+  window.requestAnimationFrame(step);
 }
 
 export interface CreatedEntityBatch {
@@ -397,7 +606,8 @@ export interface CreatedQuestionBatch extends CreatedEntityBatch {}
 
 /**
  * Fait défiler verticalement le conteneur cible (ou la fenêtre si verticalEl est absent)
- * jusqu'à la carte ancre créée, attend la stabilisation des scrolls, puis joue l'onde Liquid Glass.
+ * jusqu'à ce que la carte ancre soit intégralement visible (bas collé en bas si elle était en-dessous,
+ * haut collé en haut si elle était au-dessus), vérifie sa présence à l'écran puis joue l'onde Liquid Glass.
  */
 export function scrollContainersAndHighlightTasks(options: {
   horizontalEl?: HTMLElement | null;
@@ -406,6 +616,7 @@ export function scrollContainersAndHighlightTasks(options: {
   entityAttr?: EntityCardAttr;
   tone?: TaskHaloTone;
   stickyTopOffset?: number;
+  settleMinMs?: number;
 }): void {
   if (typeof window === 'undefined' || options.taskIds.length === 0) return;
   const {
@@ -415,40 +626,21 @@ export function scrollContainersAndHighlightTasks(options: {
     entityAttr = 'data-task-card-id',
     tone = 'accent',
     stickyTopOffset = 12,
+    settleMinMs = 80,
   } = options;
 
   const behavior = getScrollBehavior();
   const firstCardEl = findVisibleEntityCard(taskIds[0], entityAttr);
   let didScrollVertical = false;
-  let didScrollWindow = false;
 
-  if (verticalEl && verticalEl.scrollHeight > verticalEl.clientHeight + 2 && firstCardEl) {
-    const elRect = firstCardEl.getBoundingClientRect();
-    const vRect = verticalEl.getBoundingClientRect();
-    const isAlreadyVisible =
-      elRect.top >= vRect.top + stickyTopOffset &&
-      elRect.bottom <= vRect.bottom - 8;
-
-    if (!isAlreadyVisible) {
-      const centeredOffset = Math.max(stickyTopOffset, (vRect.height - elRect.height) / 2);
-      const targetTop = Math.max(
-        0,
-        Math.min(
-          verticalEl.scrollHeight - verticalEl.clientHeight,
-          verticalEl.scrollTop + (elRect.top - vRect.top) - centeredOffset
-        )
-      );
-      if (Math.abs(targetTop - verticalEl.scrollTop) > 2) {
-        verticalEl.scrollTo({ top: targetTop, behavior });
-        didScrollVertical = true;
-      }
-    }
-  } else if (!verticalEl && firstCardEl) {
-    const rect = firstCardEl.getBoundingClientRect();
-    if (!isFullyVisibleInScrollAncestors(firstCardEl, rect)) {
-      firstCardEl.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
-      didScrollWindow = true;
-    }
+  if (firstCardEl) {
+    const { scrolled } = scrollVerticalByEdgeAlignment(
+      verticalEl,
+      firstCardEl,
+      stickyTopOffset,
+      behavior
+    );
+    didScrollVertical = scrolled;
   }
 
   const playHighlights = () => {
@@ -460,28 +652,27 @@ export function scrollContainersAndHighlightTasks(options: {
     });
   };
 
-  const needsScroll =
-    didScrollVertical ||
-    didScrollWindow ||
-    (horizontalEl !== null && horizontalEl.scrollWidth > horizontalEl.clientWidth + 2);
+  const hasHorizontalScroll =
+    horizontalEl !== null && horizontalEl.scrollWidth > horizontalEl.clientWidth + 2;
 
-  if (prefersReducedMotion() || !needsScroll) {
+  if (prefersReducedMotion()) {
     window.requestAnimationFrame(playHighlights);
     return;
   }
 
-  waitForScrollSettle({
-    readPosition: () => ({
-      x: horizontalEl ? horizontalEl.scrollLeft : window.scrollX,
-      y: verticalEl ? verticalEl.scrollTop : window.scrollY,
-    }),
-    isReadyToFinish: () => {
-      const targetEl = findVisibleEntityCard(taskIds[0], entityAttr);
-      return targetEl ? isVisibleInScrollAncestors(targetEl, targetEl.getBoundingClientRect()) : true;
-    },
-    minDurationMs: 80,
-    maxDurationMs: 1200,
-    onSettled: playHighlights,
+  if (!didScrollVertical && !hasHorizontalScroll && settleMinMs <= 80) {
+    window.requestAnimationFrame(playHighlights);
+    return;
+  }
+
+  waitAndVerifyCardVisible({
+    horizontalEl,
+    verticalEl,
+    cardSelector: () => findVisibleEntityCard(taskIds[0], entityAttr),
+    stickyTopOffset,
+    minDurationMs: settleMinMs,
+    maxDurationMs: 2400,
+    onVisibleAndSettled: playHighlights,
   });
 }
 

@@ -133,10 +133,15 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
       skipNextExpandScrollRef.current = taskIds[0];
       setExpandedTaskId(taskIds[0]);
       window.requestAnimationFrame(() => {
+        const headerClearance =
+          isDesktop && stickyHeaderRef.current
+            ? stickyHeaderRef.current.getBoundingClientRect().height + 6
+            : 8;
         scrollContainersAndHighlightTasks({
           verticalEl: boardRef.current,
           taskIds,
-          stickyTopOffset: isDesktop ? 56 : 12,
+          stickyTopOffset: headerClearance,
+          settleMinMs: prefersReducedMotion() ? 25 : 300,
         });
       });
     },

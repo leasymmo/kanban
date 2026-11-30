@@ -500,6 +500,7 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({
           horizontalEl: railRef.current,
           verticalEl: propScrollEl,
           taskIds: batchIds,
+          settleMinMs: 120,
         });
       });
     },
