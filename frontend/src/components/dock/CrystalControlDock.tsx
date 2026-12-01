@@ -3,7 +3,6 @@ import gsap from 'gsap';
 import {
   Building2,
   Check,
-  ChevronUp,
   Columns3,
   List,
   MessageCircleQuestion,
@@ -70,6 +69,11 @@ export interface CrystalControlDockProps {
   onCancelVoice: () => void;
 }
 
+const MOBILE_HOLD_DURATION_MS = 600;
+const MOBILE_HOLD_GRACE_MS = 95;
+const MOBILE_HOLD_CANCEL_DISTANCE_PX = 22;
+const MOBILE_SCRUB_HIT_PADDING_PX = 10;
+
 function formatTimer(totalSec: number): string {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
@@ -81,8 +85,9 @@ function formatTimer(totalSec: number): string {
  * - Desktop (lg+) : ancrée à gauche (left-3), centrée verticalement, réduite à un cristal 48px au repos.
  *   Le survol ou focus clavier déploie les satellites contextuels de l'onglet actif ;
  *   un clic sur l'orbe WebGL (ou la touche M) lance la dictée vocale IA en étirant le cristal.
- * - Mobile (<lg) : ancrée en bas au centre avec l'orbe IA à gauche (1 tap pour dicter)
- *   et un déclencheur discret d'orbite à droite pour déployer les satellites contextuels.
+ * - Mobile (<lg) — Option A « Orbe ancrée » : une unique pilule centrée en bas.
+ *   Un appui rapide démarre la dictée IA ; un maintien (>= 600 ms) déploie les satellites
+ *   juste au-dessus sans déplacer l'orbe, avec sélection au glisser-relâcher ou second tap.
  */
 export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   activeTab,
@@ -114,13 +119,39 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const auraRef = useRef<HTMLDivElement>(null);
-  const satRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const mobileTrayRef = useRef<HTMLDivElement>(null);
+  const satRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const orbMagnetRef = useMagnetElement(0.28, 4.5, !isDesktop);
   const closeIntentTimer = useRef<number | null>(null);
 
   const [open, setOpen] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [scrollProgress, setScrollProgress] = useState<number>(0.72);
+  const [holdProgress, setHoldProgress] = useState<number>(0);
+  const [isHolding, setIsHolding] = useState<boolean>(false);
+  const [scrubTargetId, setScrubTargetId] = useState<string | null>(null);
+
+  const pressStateRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    longTriggered: boolean;
+    suppressClick: boolean;
+    holdTimer: number | null;
+    rafId: number;
+    startTime: number;
+  }>({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    longTriggered: false,
+    suppressClick: false,
+    holdTimer: null,
+    rafId: 0,
+    startTime: 0,
+  });
 
   const isVoiceOpen = voiceState !== 'idle';
   const showSatellites = open && !isVoiceOpen;
@@ -147,11 +178,12 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     };
   }, [activeTab, meetingState?.meetingStep]);
 
-  // Fermer l'orbite mobile au clic extérieur ou via Échap
+  // Fermer l'orbite mobile au clic extérieur ou via Échap (sauf geste tactile en cours)
   useEffect(() => {
     if (isDesktop || !open) return;
 
     const handlePointerDown = (e: PointerEvent) => {
+      if (pressStateRef.current.active) return;
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
@@ -168,16 +200,34 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     };
   }, [isDesktop, open]);
 
-  // Réinitialiser l'état d'ouverture lors du basculement Desktop <-> Mobile ou voix active
+  // Réinitialiser l'état d'ouverture lors du basculement Desktop <-> Mobile
   useEffect(() => {
     setHoveredId(null);
+    setScrubTargetId(null);
+    setIsHolding(false);
+    setHoldProgress(0);
     if (!isDesktop) setOpen(false);
   }, [isDesktop]);
 
-  useLivingCapsule(auraRef, [showSatellites, isVoiceOpen, activeTab, voiceState, meetingState?.meetingStep], isDesktop, {
-    duration: showSatellites || isVoiceOpen ? 0.42 : 0.24,
-    ease: showSatellites ? 'back.out(1.22)' : 'power2.out',
-  });
+  useLivingCapsule(
+    auraRef,
+    [showSatellites, isVoiceOpen, activeTab, voiceState, meetingState?.meetingStep],
+    isDesktop,
+    {
+      duration: showSatellites || isVoiceOpen ? 0.42 : 0.24,
+      ease: showSatellites ? 'back.out(1.22)' : 'power2.out',
+    }
+  );
+
+  useLivingCapsule(
+    mobileTrayRef,
+    [showSatellites, activeTab, meetingState?.meetingStep],
+    isDesktop,
+    {
+      duration: showSatellites ? 0.36 : 0.22,
+      ease: 'back.out(1.25)',
+    }
+  );
 
   const satellites = useMemo<SatelliteAction[]>(() => {
     if (activeTab === 'tasks') {
@@ -357,10 +407,15 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     meetingState,
   ]);
 
+  const satellitesRef = useRef(satellites);
+  satellitesRef.current = satellites;
+
   // Animation d'éclosion en cascade GSAP des satellites
   useEffect(() => {
     if (!showSatellites) return;
-    const targets = satRefs.current.filter((el): el is HTMLButtonElement => Boolean(el));
+    const targets = satellites
+      .map((s) => satRefs.current[s.id])
+      .filter((el): el is HTMLButtonElement => Boolean(el));
     if (!targets.length || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
     gsap.fromTo(
@@ -384,6 +439,160 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     );
   }, [showSatellites, activeTab, isDesktop, satellites.length]);
 
+  // Animation GSAP de grossissement sous le doigt pendant le glisser-sélectionner mobile
+  useEffect(() => {
+    if (isDesktop || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    for (const sat of satellites) {
+      const el = satRefs.current[sat.id];
+      if (!el) continue;
+      const targeted = scrubTargetId === sat.id;
+      gsap.to(el, {
+        scale: targeted ? 1.24 : 1,
+        y: targeted ? -5 : 0,
+        duration: 0.16,
+        ease: targeted ? 'back.out(2)' : 'power2.out',
+        overwrite: 'auto',
+      });
+    }
+  }, [scrubTargetId, isDesktop, satellites]);
+
+  const hitTestSatellite = (clientX: number, clientY: number): string | null => {
+    const pad = MOBILE_SCRUB_HIT_PADDING_PX;
+    for (const sat of satellitesRef.current) {
+      const el = satRefs.current[sat.id];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      if (
+        clientX >= rect.left - pad &&
+        clientX <= rect.right + pad &&
+        clientY >= rect.top - pad &&
+        clientY <= rect.bottom + pad
+      ) {
+        return sat.id;
+      }
+    }
+    return null;
+  };
+
+  // Suivi global du doigt pendant l'appui long et le glisser sur mobile
+  useEffect(() => {
+    if (isDesktop) return;
+
+    const handleGlobalMove = (e: PointerEvent) => {
+      const st = pressStateRef.current;
+      if (!st.active || (st.pointerId !== null && e.pointerId !== st.pointerId)) return;
+
+      if (!st.longTriggered) {
+        const moved = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
+        if (moved > MOBILE_HOLD_CANCEL_DISTANCE_PX) {
+          if (st.holdTimer !== null) window.clearTimeout(st.holdTimer);
+          cancelAnimationFrame(st.rafId);
+          st.active = false;
+          setIsHolding(false);
+          setHoldProgress(0);
+        }
+        return;
+      }
+
+      const hit = hitTestSatellite(e.clientX, e.clientY);
+      setScrubTargetId((prev) => {
+        if (prev !== hit && hit) {
+          try {
+            navigator.vibrate?.(6);
+          } catch {
+            // vibrate optionnel
+          }
+        }
+        return hit;
+      });
+    };
+
+    const handleGlobalUp = (e: PointerEvent) => {
+      const st = pressStateRef.current;
+      if (!st.active || (st.pointerId !== null && e.pointerId !== st.pointerId)) return;
+
+      if (st.holdTimer !== null) window.clearTimeout(st.holdTimer);
+      cancelAnimationFrame(st.rafId);
+      const wasLong = st.longTriggered;
+      st.active = false;
+      st.pointerId = null;
+      setIsHolding(false);
+      setHoldProgress(0);
+
+      if (wasLong) {
+        st.suppressClick = true;
+        window.setTimeout(() => {
+          st.suppressClick = false;
+        }, 90);
+
+        const hit = hitTestSatellite(e.clientX, e.clientY);
+        setScrubTargetId(null);
+
+        if (hit) {
+          const target = satellitesRef.current.find((s) => s.id === hit);
+          if (target) {
+            target.onClick();
+            setOpen(false);
+          }
+        }
+      }
+    };
+
+    window.addEventListener('pointermove', handleGlobalMove, { passive: true });
+    window.addEventListener('pointerup', handleGlobalUp);
+    window.addEventListener('pointercancel', handleGlobalUp);
+    return () => {
+      window.removeEventListener('pointermove', handleGlobalMove);
+      window.removeEventListener('pointerup', handleGlobalUp);
+      window.removeEventListener('pointercancel', handleGlobalUp);
+    };
+  }, [isDesktop]);
+
+  const handleMobileOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isDesktop || e.button !== 0 || isVoiceOpen || satellites.length === 0) return;
+
+    const st = pressStateRef.current;
+    if (st.holdTimer !== null) window.clearTimeout(st.holdTimer);
+    cancelAnimationFrame(st.rafId);
+
+    st.active = true;
+    st.pointerId = e.pointerId;
+    st.startX = e.clientX;
+    st.startY = e.clientY;
+    st.longTriggered = false;
+    st.startTime = performance.now();
+
+    setIsHolding(true);
+    setHoldProgress(0);
+
+    const tick = (now: number) => {
+      if (!pressStateRef.current.active || pressStateRef.current.longTriggered) return;
+      const elapsed = now - pressStateRef.current.startTime;
+      if (elapsed > MOBILE_HOLD_GRACE_MS) {
+        const ratio = Math.min(
+          1,
+          (elapsed - MOBILE_HOLD_GRACE_MS) /
+            Math.max(120, MOBILE_HOLD_DURATION_MS - MOBILE_HOLD_GRACE_MS)
+        );
+        setHoldProgress(ratio);
+      }
+      pressStateRef.current.rafId = requestAnimationFrame(tick);
+    };
+    st.rafId = requestAnimationFrame(tick);
+
+    st.holdTimer = window.setTimeout(() => {
+      if (!pressStateRef.current.active) return;
+      pressStateRef.current.longTriggered = true;
+      setHoldProgress(1);
+      setOpen(true);
+      try {
+        navigator.vibrate?.(16);
+      } catch {
+        // vibrate optionnel
+      }
+    }, MOBILE_HOLD_DURATION_MS);
+  };
+
   const handleMouseEnterDesktop = () => {
     if (!isDesktop) return;
     if (closeIntentTimer.current !== null) {
@@ -405,9 +614,18 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   };
 
   const handleOrbClick = () => {
+    if (pressStateRef.current.suppressClick) {
+      pressStateRef.current.suppressClick = false;
+      return;
+    }
+
     if (!canUseVoiceAssistant) {
       if (!isDesktop) setOpen((v) => !v);
       return;
+    }
+
+    if (!isDesktop && open) {
+      setOpen(false);
     }
 
     if (voiceState === 'idle') {
@@ -425,19 +643,27 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
         : '#2563eb';
 
   const progressDash = 132;
-  const progressValue =
-    activeTab === 'meeting'
+  const ringRatio = !isDesktop && isHolding
+    ? Math.max(0.06, holdProgress)
+    : activeTab === 'meeting'
       ? scrollProgress
       : onlyMyTasks || onlyUnansweredQuestions
         ? 0.92
         : 0.72;
+
+  const scrubLabel =
+    !isDesktop && showSatellites && scrubTargetId
+      ? satellites.find((s) => s.id === scrubTargetId)?.label ?? null
+      : null;
 
   const orbAriaLabel = !canUseVoiceAssistant
     ? 'Panneau de contrôle contextuel'
     : voiceState === 'recording'
       ? 'Arrêter et analyser la dictée'
       : aiAvailable
-        ? 'Assistant vocal IA (maintenir M ou cliquer pour parler)'
+        ? isDesktop
+          ? 'Assistant vocal IA (maintenir M ou cliquer pour parler)'
+          : 'Assistant vocal IA (appuyer pour parler, maintenir 600 ms pour commandes)'
         : 'Assistant vocal IA indisponible (clé Gemini non configurée)';
 
   const voiceStatusLabel =
@@ -460,241 +686,280 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     return null;
   }
 
+  const renderSatellitesRow = () => (
+    <div
+      className={
+        isDesktop
+          ? 'flex flex-col items-center gap-1.5'
+          : 'flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-3 pb-2 -mt-2 -mb-1 px-2'
+      }
+    >
+      {satellites.map((sat) => {
+        const isScrubbed = !isDesktop && scrubTargetId === sat.id;
+        return (
+          <div key={sat.id} className="relative flex shrink-0 items-center justify-center">
+            <button
+              ref={(el) => {
+                satRefs.current[sat.id] = el;
+              }}
+              type="button"
+              aria-label={sat.label}
+              aria-current={sat.active && activeTab === 'meeting' ? 'location' : undefined}
+              onMouseEnter={() => isDesktop && setHoveredId(sat.id)}
+              onMouseLeave={() => isDesktop && setHoveredId(null)}
+              onClick={() => {
+                sat.onClick();
+                if (!isDesktop) setOpen(false);
+              }}
+              className={`cdh-dock-tactile relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer touch-manipulation select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+                isScrubbed
+                  ? 'bg-[var(--cdh-accent)] text-white shadow-md ring-2 ring-[var(--cdh-accent)]/45'
+                  : sat.active
+                    ? 'bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] ring-1 ring-[var(--cdh-accent)]/35 shadow-xs'
+                    : sat.isPrimary
+                      ? 'cdh-dock-primary'
+                      : 'text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control)]'
+              }`}
+              style={!isScrubbed && sat.active && sat.accentColor ? { color: sat.accentColor } : undefined}
+            >
+              {sat.icon}
+              {typeof sat.badge === 'number' && sat.badge > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="cdh-dock-badge absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 font-mono text-[8.5px] font-bold leading-none tabular-nums"
+                >
+                  {sat.badge}
+                </span>
+              )}
+            </button>
+
+            {isDesktop && hoveredId === sat.id && (
+              <span
+                role="tooltip"
+                className="cdh-crystal-dock-elevated pointer-events-none absolute left-full ml-3 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-cdh-md px-2.5 py-1.5 text-xs font-semibold text-[var(--cdh-text-primary)]"
+              >
+                {sat.label}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderOrbButton = () => (
+    <div className="relative flex shrink-0 items-center justify-center">
+      <button
+        ref={orbMagnetRef}
+        type="button"
+        onPointerDown={handleMobileOrbPointerDown}
+        onClick={handleOrbClick}
+        onContextMenu={!isDesktop ? (e) => e.preventDefault() : undefined}
+        aria-label={orbAriaLabel}
+        aria-keyshortcuts={canUseVoiceAssistant ? 'm' : undefined}
+        style={!isDesktop ? { touchAction: 'none', WebkitTouchCallout: 'none' } : undefined}
+        className={`cdh-dock-tactile relative flex h-10 w-10 items-center justify-center rounded-full cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+          !isDesktop && isHolding ? 'scale-110' : ''
+        } ${isDesktop ? 'touch-manipulation' : ''}`}
+      >
+        <svg viewBox="0 0 46 46" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
+          <circle cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeOpacity="0.12" strokeWidth="1.5" />
+          <circle
+            cx="23"
+            cy="23"
+            r="21"
+            fill="none"
+            stroke={
+              voiceState === 'recording'
+                ? '#ef4444'
+                : !isDesktop && isHolding
+                  ? '#2563eb'
+                  : tabAccent
+            }
+            strokeWidth={!isDesktop && isHolding ? '3' : '2'}
+            strokeDasharray={progressDash}
+            strokeDashoffset={progressDash * (1 - ringRatio)}
+            strokeLinecap="round"
+            className={!isDesktop && isHolding ? '' : 'transition-[stroke-dashoffset] duration-200'}
+          />
+        </svg>
+        <FluidOrb
+          size={33}
+          voiceState={voiceState}
+          activeTabColor={tabAccent}
+          disabled={!canUseVoiceAssistant}
+        />
+      </button>
+
+      {isDesktop && !isVoiceOpen && hoveredId === 'orb' && (
+        <span
+          role="tooltip"
+          className="cdh-crystal-dock-elevated pointer-events-none absolute left-full ml-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 whitespace-nowrap rounded-cdh-md px-2.5 py-1.5 text-xs font-semibold text-[var(--cdh-text-primary)]"
+        >
+          <span>
+            {canUseVoiceAssistant
+              ? aiAvailable
+                ? 'Assistant IA'
+                : 'Assistant IA indisponible'
+              : 'Navigation contextuelle'}
+          </span>
+          {canUseVoiceAssistant && aiAvailable && (
+            <kbd className="rounded border border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-control)] px-1.5 py-0.5 font-mono text-[10.5px] font-bold">
+              M
+            </kbd>
+          )}
+        </span>
+      )}
+    </div>
+  );
+
+  const renderVoiceStatusBody = () => (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`flex items-center gap-2 ${
+        isDesktop ? 'w-[208px] flex-col p-1' : 'min-w-0 flex-1 pr-0.5'
+      }`}
+    >
+      <div className="w-full min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <BlurredTextSwap
+            shimmer={voiceState === 'analyzing'}
+            text={voiceState === 'recording' ? 'Écoute active' : 'Analyse IA…'}
+            className="text-[11.5px] font-semibold text-[var(--cdh-text-primary)]"
+          />
+          {voiceState === 'recording' && (
+            <span className="font-mono text-[10.5px] font-bold tabular-nums text-[var(--cdh-danger)]">
+              {formatTimer(elapsedSeconds)}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 truncate text-[11px] text-[var(--cdh-text-secondary)]">
+          {voiceStatusLabel}
+        </p>
+      </div>
+
+      <div className={`flex items-center justify-between gap-1.5 ${isDesktop ? 'w-full pt-0.5' : 'shrink-0'}`}>
+        {voiceState === 'recording' && <VoiceEqualizer active />}
+        <div className="flex items-center gap-1 ml-auto">
+          <button
+            type="button"
+            onClick={onCancelVoice}
+            aria-label="Annuler la dictée"
+            title="Annuler (Échap)"
+            className="cdh-dock-tactile flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)] hover:bg-[var(--cdh-danger-soft)] hover:text-[var(--cdh-danger)] cursor-pointer touch-manipulation"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={2.2} />
+          </button>
+          {voiceState === 'recording' && (
+            <button
+              type="button"
+              onClick={onStopAndSendVoice}
+              aria-label="Arrêter et analyser la dictée"
+              title="Terminer et analyser"
+              className="cdh-dock-tactile flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cdh-accent)] text-white shadow-xs hover:bg-[var(--cdh-accent-hover)] cursor-pointer touch-manipulation"
+            >
+              <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  // =========================================================================
+  // DESKTOP (lg+) : Épine dorsale gauche à déploiement vertical au survol
+  // =========================================================================
+  if (isDesktop) {
+    return (
+      <nav
+        ref={rootRef}
+        aria-label="Barre de contrôle adaptative Noyau Cristal"
+        onMouseEnter={handleMouseEnterDesktop}
+        onMouseLeave={handleMouseLeaveDesktop}
+        onFocusCapture={() => setOpen(true)}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setOpen(false);
+          }
+        }}
+        className="pointer-events-none fixed left-3 min-[1520px]:left-[max(1rem,calc(50%-47rem))] top-1/2 z-40 -translate-y-1/2"
+      >
+        <div
+          ref={auraRef}
+          className="cdh-crystal-dock pointer-events-auto relative flex flex-col items-center gap-1.5 rounded-[28px] px-2 py-2"
+        >
+          <DockBorderBeam
+            active={isVoiceOpen}
+            colorFrom={voiceState === 'recording' ? '#ef4444' : '#0ea5e9'}
+            colorTo={voiceState === 'recording' ? '#f59e0b' : '#2563eb'}
+          />
+
+          {renderOrbButton()}
+          {isVoiceOpen && renderVoiceStatusBody()}
+
+          {showSatellites && satellites.length > 0 && (
+            <>
+              <span aria-hidden="true" className="h-px w-6 shrink-0 bg-[var(--cdh-border-hairline)]" />
+              {renderSatellitesRow()}
+            </>
+          )}
+        </div>
+      </nav>
+    );
+  }
+
+  // =========================================================================
+  // MOBILE (<lg) — Option A « Orbe ancrée » (600 ms + glisser-relâcher)
+  // =========================================================================
   return (
     <nav
       ref={rootRef}
       aria-label="Barre de contrôle adaptative Noyau Cristal"
-      onMouseEnter={handleMouseEnterDesktop}
-      onMouseLeave={handleMouseLeaveDesktop}
-      onFocusCapture={() => {
-        if (isDesktop) setOpen(true);
-      }}
-      onBlurCapture={(e) => {
-        if (isDesktop && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setOpen(false);
-        }
-      }}
-      className={
-        isDesktop
-          ? 'pointer-events-none fixed left-3 min-[1520px]:left-[max(1rem,calc(50%-47rem))] top-1/2 z-40 -translate-y-1/2'
-          : 'pointer-events-none fixed inset-x-0 bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3'
-      }
+      style={{ WebkitTouchCallout: 'none' }}
+      className="pointer-events-none fixed inset-x-0 bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-40 flex flex-col items-center gap-2 px-3 select-none"
     >
+      {/* Étiquette flottante au-dessus du pouce pendant le glisser-sélectionner */}
+      {scrubLabel && (
+        <div className="cdh-crystal-dock-elevated pointer-events-none rounded-full px-3 py-1 text-[11.5px] font-semibold text-[var(--cdh-text-primary)] shadow-md">
+          <BlurredTextSwap text={scrubLabel} />
+        </div>
+      )}
+
+      {/* Orbite des satellites juste au-dessus de l'orbe fixe */}
+      {showSatellites && satellites.length > 0 && (
+        <div
+          ref={mobileTrayRef}
+          className="cdh-crystal-dock-elevated pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-1.5 rounded-[26px] px-2 py-1.5"
+        >
+          {renderSatellitesRow()}
+          <span aria-hidden="true" className="h-5 w-px shrink-0 bg-[var(--cdh-border-hairline)]" />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Replier le panneau"
+            className="cdh-dock-tactile flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--cdh-text-tertiary)] hover:bg-[var(--cdh-surface-control)] hover:text-[var(--cdh-text-primary)] touch-manipulation"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Pilule principale ancrée en bas au centre */}
       <div
         ref={auraRef}
-        className={`cdh-crystal-dock pointer-events-auto relative flex items-center gap-1.5 rounded-[28px] px-2 py-2 ${
-          isDesktop ? 'flex-col' : 'max-w-[calc(100vw-1.5rem)] flex-row'
+        className={`cdh-crystal-dock pointer-events-auto relative flex items-center gap-2 rounded-[28px] p-1.5 ${
+          isVoiceOpen ? 'w-full max-w-[356px] px-2.5' : ''
         }`}
       >
-        {/* Piste isolée pour le BorderBeam afin de ne jamais clipper les infobulles latérales */}
         <DockBorderBeam
           active={isVoiceOpen}
           colorFrom={voiceState === 'recording' ? '#ef4444' : '#0ea5e9'}
           colorTo={voiceState === 'recording' ? '#f59e0b' : '#2563eb'}
         />
 
-        {/* Cristal WebGL central + Anneau de progression périmétrique */}
-        <div className="relative flex shrink-0 items-center justify-center">
-          <button
-            ref={orbMagnetRef}
-            type="button"
-            onClick={handleOrbClick}
-            onMouseEnter={() => isDesktop && setHoveredId('orb')}
-            onMouseLeave={() => isDesktop && setHoveredId(null)}
-            aria-label={orbAriaLabel}
-            aria-keyshortcuts={canUseVoiceAssistant ? 'm' : undefined}
-            className="cdh-dock-tactile relative flex h-10 w-10 items-center justify-center rounded-full cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
-          >
-            <svg viewBox="0 0 46 46" className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
-              <circle cx="23" cy="23" r="21" fill="none" stroke="currentColor" strokeOpacity="0.12" strokeWidth="1.5" />
-              <circle
-                cx="23"
-                cy="23"
-                r="21"
-                fill="none"
-                stroke={voiceState === 'recording' ? '#ef4444' : tabAccent}
-                strokeWidth="2"
-                strokeDasharray={progressDash}
-                strokeDashoffset={progressDash * (1 - progressValue)}
-                strokeLinecap="round"
-                className="transition-[stroke-dashoffset] duration-200"
-              />
-            </svg>
-            <FluidOrb
-              size={33}
-              voiceState={voiceState}
-              activeTabColor={tabAccent}
-              disabled={!canUseVoiceAssistant}
-            />
-          </button>
-
-          {isDesktop && !isVoiceOpen && hoveredId === 'orb' && (
-            <span
-              role="tooltip"
-              className="cdh-crystal-dock-elevated pointer-events-none absolute left-full ml-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 whitespace-nowrap rounded-cdh-md px-2.5 py-1.5 text-xs font-semibold text-[var(--cdh-text-primary)]"
-            >
-              <span>
-                {canUseVoiceAssistant
-                  ? aiAvailable
-                    ? 'Assistant IA'
-                    : 'Assistant IA indisponible'
-                  : 'Navigation contextuelle'}
-              </span>
-              {canUseVoiceAssistant && aiAvailable && (
-                <kbd className="rounded border border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-control)] px-1.5 py-0.5 font-mono text-[10.5px] font-bold">
-                  M
-                </kbd>
-              )}
-            </span>
-          )}
-        </div>
-
-        {/* Mode Vocal : le cristal s'étire en capsule acoustique */}
-        {isVoiceOpen && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`flex items-center gap-2 ${
-              isDesktop ? 'w-[208px] flex-col p-1' : 'min-w-[195px] max-w-[272px] pr-0.5'
-            }`}
-          >
-            <div className="w-full min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <BlurredTextSwap
-                  shimmer={voiceState === 'analyzing'}
-                  text={voiceState === 'recording' ? 'Écoute active' : 'Analyse IA…'}
-                  className="text-[11.5px] font-semibold text-[var(--cdh-text-primary)]"
-                />
-                {voiceState === 'recording' && (
-                  <span className="font-mono text-[10.5px] font-bold tabular-nums text-[var(--cdh-danger)]">
-                    {formatTimer(elapsedSeconds)}
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 truncate text-[11px] text-[var(--cdh-text-secondary)]">
-                {voiceStatusLabel}
-              </p>
-            </div>
-
-            <div className={`flex items-center justify-between gap-1.5 ${isDesktop ? 'w-full pt-0.5' : ''}`}>
-              {voiceState === 'recording' && <VoiceEqualizer active />}
-              <div className="flex items-center gap-1 ml-auto">
-                <button
-                  type="button"
-                  onClick={onCancelVoice}
-                  aria-label="Annuler la dictée"
-                  title="Annuler (Échap)"
-                  className="cdh-dock-tactile flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)] hover:bg-[var(--cdh-danger-soft)] hover:text-[var(--cdh-danger)] cursor-pointer touch-manipulation"
-                >
-                  <X className="w-3.5 h-3.5" strokeWidth={2.2} />
-                </button>
-                {voiceState === 'recording' && (
-                  <button
-                    type="button"
-                    onClick={onStopAndSendVoice}
-                    aria-label="Arrêter et analyser la dictée"
-                    title="Terminer et analyser"
-                    className="cdh-dock-tactile flex h-7 w-7 items-center justify-center rounded-full bg-[var(--cdh-accent)] text-white shadow-xs hover:bg-[var(--cdh-accent-hover)] cursor-pointer touch-manipulation"
-                  >
-                    <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Mobile au repos : déclencheur discret d'orbite à côté du cristal IA */}
-        {!isDesktop && !open && !isVoiceOpen && satellites.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label="Ouvrir les commandes contextuelles Noyau Cristal"
-            aria-expanded={false}
-            className="cdh-dock-tactile flex h-8 w-8 items-center justify-center rounded-full bg-[var(--cdh-surface-control)] text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control-hover)] cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
-          >
-            <ChevronUp className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
-          </button>
-        )}
-
-        {/* Orbite déployée : Satellites contextuels */}
-        {showSatellites && satellites.length > 0 && (
-          <>
-            <span
-              aria-hidden="true"
-              className={
-                isDesktop
-                  ? 'h-px w-6 shrink-0 bg-[var(--cdh-border-hairline)]'
-                  : 'h-5 w-px shrink-0 bg-[var(--cdh-border-hairline)]'
-              }
-            />
-
-            <div
-              className={
-                isDesktop
-                  ? 'flex flex-col items-center gap-1.5'
-                  : 'flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1.5 -my-1 px-1.5'
-              }
-            >
-              {satellites.map((sat, idx) => (
-                <div key={sat.id} className="relative flex shrink-0 items-center justify-center">
-                  <button
-                    ref={(el) => {
-                      satRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    aria-label={sat.label}
-                    aria-current={sat.active && activeTab === 'meeting' ? 'location' : undefined}
-                    onMouseEnter={() => isDesktop && setHoveredId(sat.id)}
-                    onMouseLeave={() => isDesktop && setHoveredId(null)}
-                    onClick={() => {
-                      sat.onClick();
-                      if (!isDesktop) setOpen(false);
-                    }}
-                    className={`cdh-dock-tactile relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
-                      sat.active
-                        ? 'bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] ring-1 ring-[var(--cdh-accent)]/35 shadow-xs'
-                        : sat.isPrimary
-                          ? 'cdh-dock-primary'
-                          : 'text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control)]'
-                    }`}
-                    style={sat.active && sat.accentColor ? { color: sat.accentColor } : undefined}
-                  >
-                    {sat.icon}
-                    {typeof sat.badge === 'number' && sat.badge > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="cdh-dock-badge absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 font-mono text-[8.5px] font-bold leading-none tabular-nums"
-                      >
-                        {sat.badge}
-                      </span>
-                    )}
-                  </button>
-
-                  {isDesktop && hoveredId === sat.id && (
-                    <span
-                      role="tooltip"
-                      className="cdh-crystal-dock-elevated pointer-events-none absolute left-full ml-3 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-cdh-md px-2.5 py-1.5 text-xs font-semibold text-[var(--cdh-text-primary)]"
-                    >
-                      {sat.label}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {!isDesktop && (
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Replier le panneau"
-                className="cdh-dock-tactile flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--cdh-text-tertiary)] hover:bg-[var(--cdh-surface-control)] hover:text-[var(--cdh-text-primary)] touch-manipulation"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </>
-        )}
+        {renderOrbButton()}
+        {isVoiceOpen && renderVoiceStatusBody()}
       </div>
     </nav>
   );
