@@ -3,12 +3,13 @@ import { Task, TaskGroupPage, TaskPriority, TaskStatus, User } from '../types';
 import { TaskCard } from './TaskCard';
 import { useCardDragAndDrop } from '../hooks/useCardDragAndDrop';
 import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
+import { useBoardCardFlip } from '../hooks/useBoardCardFlip';
 import {
   CreatedTaskBatch,
   scrollContainersAndHighlightTasks,
   scrollHorizontalContainerToElement,
 } from '../utils/taskMotion';
-import { InfiniteScrollSentinel, TaskStatusIcon } from './ui';
+import { AnimatedNumber, InfiniteScrollSentinel, TaskStatusIcon } from './ui';
 import { Plus, EyeOff } from 'lucide-react';
 
 interface KanbanBoardProps {
@@ -143,7 +144,7 @@ const KanbanColumnView: React.FC<KanbanColumnViewProps> = React.memo(({
                 : undefined
             }
           >
-            {totalCount}
+            <AnimatedNumber value={totalCount} />
           </span>
         </h3>
 
@@ -258,6 +259,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     [hiddenStatuses]
   );
 
+  const flipSignature = useMemo(
+    () =>
+      visibleColumns
+        .map((c) => `${c.id}:${(groups[c.id]?.data ?? []).map((t) => t.id).join(',')}`)
+        .join('|'),
+    [visibleColumns, groups]
+  );
+
   const getContainerId = useCallback(
     (t: Task): TaskStatus => normalizeKanbanStatus(t.status),
     []
@@ -290,6 +299,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     getContainerId,
     isReadOnly,
     onDropReorder: handleDropReorder,
+  });
+
+  useBoardCardFlip({
+    containerRef: scrollContainerRef,
+    signature: flipSignature,
+    enabled: !draggedTaskId,
   });
 
   const getGridClass = (count: number) => {

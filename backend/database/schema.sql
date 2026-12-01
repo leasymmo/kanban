@@ -29,6 +29,8 @@ CREATE TABLE `users` (
   `avatar_color` VARCHAR(20) DEFAULT '#2563EB',
   `initials` VARCHAR(4) NOT NULL,
   `avatar_url` VARCHAR(255) NULL DEFAULT NULL,
+  `sound_enabled` TINYINT(1) NOT NULL DEFAULT 1,
+  `sound_volume` DECIMAL(4,2) NOT NULL DEFAULT 0.28,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

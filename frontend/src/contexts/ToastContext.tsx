@@ -1,11 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ToastContainer, ToastItem, ToastType } from '../components/ToastContainer';
+import { ToastAction, ToastContainer, ToastItem, ToastType } from '../components/ToastContainer';
 import { playSound } from '../audio/soundSystem';
 
+export interface ToastOptions {
+  action?: ToastAction;
+  durationMs?: number;
+}
+
 interface ToastContextValue {
-  showToast: (message: string, type?: ToastType) => void;
-  showSuccessToast: (message: string) => void;
-  showErrorToast: (message: string) => void;
+  showToast: (message: string, type?: ToastType, options?: ToastOptions) => void;
+  showSuccessToast: (message: string, options?: ToastOptions) => void;
+  showErrorToast: (message: string, options?: ToastOptions) => void;
   setHasBottomDock: (hasBottomDock: boolean) => void;
 }
 
@@ -28,22 +33,33 @@ export const ToastProvider: React.FC<{
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback((message: string, type: ToastType = 'info') => {
-    const id = ++toastIdRef.current;
-    setToasts((prev) => [...prev.slice(-1), { id, type, message }]);
-    const duration = type === 'error' ? 4200 : 2200;
-    const timer = window.setTimeout(() => {
-      toastTimersRef.current.delete(id);
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, duration);
-    toastTimersRef.current.set(id, timer);
-  }, []);
+  const showToast = useCallback(
+    (message: string, type: ToastType = 'info', options?: ToastOptions) => {
+      const id = ++toastIdRef.current;
+      setToasts((prev) => [
+        ...prev.slice(-2),
+        { id, type, message, action: options?.action },
+      ]);
+      const duration =
+        options?.durationMs ??
+        (type === 'error' ? 4200 : options?.action ? 4600 : 2400);
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, duration);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
 
-  const showSuccessToast = useCallback((msg: string) => showToast(msg, 'success'), [showToast]);
+  const showSuccessToast = useCallback(
+    (msg: string, options?: ToastOptions) => showToast(msg, 'success', options),
+    [showToast]
+  );
   const showErrorToast = useCallback(
-    (msg: string) => {
+    (msg: string, options?: ToastOptions) => {
       playSound('error');
-      showToast(msg, 'error');
+      showToast(msg, 'error', options);
     },
     [showToast]
   );

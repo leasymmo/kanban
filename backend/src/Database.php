@@ -547,6 +547,31 @@ class Database {
                     $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v15_question_embeddings']);
                 }
             }
+
+            if (!isset($appliedVersions['v16_user_sound_prefs'])) {
+                $driver = (string)$db->getAttribute(PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $cols = $db->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_ASSOC);
+                    $existingCols = array_column($cols, 'name');
+                    if (!in_array('sound_enabled', $existingCols, true)) {
+                        $db->exec("ALTER TABLE users ADD COLUMN sound_enabled INTEGER NOT NULL DEFAULT 1");
+                    }
+                    if (!in_array('sound_volume', $existingCols, true)) {
+                        $db->exec("ALTER TABLE users ADD COLUMN sound_volume REAL NOT NULL DEFAULT 0.28");
+                    }
+                    $db->prepare("INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v16_user_sound_prefs']);
+                } else {
+                    $colsEnabled = $db->query("SHOW COLUMNS FROM users LIKE 'sound_enabled'")->fetchAll();
+                    if (empty($colsEnabled)) {
+                        $db->exec("ALTER TABLE users ADD COLUMN sound_enabled TINYINT(1) NOT NULL DEFAULT 1 AFTER avatar_url");
+                    }
+                    $colsVolume = $db->query("SHOW COLUMNS FROM users LIKE 'sound_volume'")->fetchAll();
+                    if (empty($colsVolume)) {
+                        $db->exec("ALTER TABLE users ADD COLUMN sound_volume DECIMAL(4,2) NOT NULL DEFAULT 0.28 AFTER sound_enabled");
+                    }
+                    $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v16_user_sound_prefs']);
+                }
+            }
         } catch (\Throwable $e) {
             error_log('Database::migrateSchema error: ' . $e->getMessage());
         }

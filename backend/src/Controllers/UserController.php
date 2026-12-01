@@ -379,4 +379,55 @@ class UserController {
             'user' => $currentUser,
         ]);
     }
+
+    /**
+     * PATCH /api/users/me/preferences
+     * Met à jour les préférences personnelles (sons de l'interface).
+     */
+    public function updateMyPreferences(): void {
+        $currentUser = Auth::requireAuth();
+        $userId = (int)$currentUser['id'];
+        $body = Response::getJsonBody();
+
+        $updates = [];
+        $params = [];
+
+        if (array_key_exists('sound_enabled', $body)) {
+            $enabled = filter_var($body['sound_enabled'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            $soundEnabled = ($enabled === null) ? ((int)$body['sound_enabled'] ? 1 : 0) : ($enabled ? 1 : 0);
+            $updates[] = 'sound_enabled = ?';
+            $params[] = $soundEnabled;
+            $currentUser['sound_enabled'] = $soundEnabled;
+        }
+
+        if (array_key_exists('sound_volume', $body)) {
+            $vol = is_numeric($body['sound_volume']) ? (float)$body['sound_volume'] : 0.28;
+            $vol = max(0.05, min(0.60, round($vol, 2)));
+            $updates[] = 'sound_volume = ?';
+            $params[] = $vol;
+            $currentUser['sound_volume'] = $vol;
+        }
+
+        if (empty($updates)) {
+            Response::error('Aucune préférence valide à mettre à jour.', 400);
+        }
+
+        $params[] = $userId;
+        $db = Database::getConnection();
+
+        try {
+            $sql = 'UPDATE users SET ' . implode(', ', $updates) . ' WHERE id = ?';
+            $stmt = $db->prepare($sql);
+            $stmt->execute($params);
+        } catch (\Throwable $e) {
+            error_log('Erreur UserController::updateMyPreferences DB : ' . $e->getMessage());
+            Response::error('Impossible de sauvegarder les préférences.', 500);
+        }
+
+        Response::json([
+            'success' => true,
+            'message' => 'Préférences enregistrées.',
+            'user' => $currentUser,
+        ]);
+    }
 }

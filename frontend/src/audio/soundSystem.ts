@@ -389,3 +389,24 @@ export function playTaskStatusSound(status: string): void {
     playSound('kanban');
   }
 }
+
+/** Résout les préférences sonores effectives en privilégiant le profil serveur puis le cache local. */
+export function resolveUserSoundPrefs(
+  user: { sound_enabled?: number | boolean; sound_volume?: number } | null | undefined,
+  localPrefs?: { soundEnabled?: boolean; soundVolume?: number }
+): { enabled: boolean; volume: number } {
+  const enabled =
+    user?.sound_enabled !== undefined
+      ? Boolean(Number(user.sound_enabled))
+      : (localPrefs?.soundEnabled ?? DEFAULT_SOUND_ENABLED);
+
+  const rawVolume =
+    user?.sound_volume !== undefined && Number.isFinite(Number(user.sound_volume))
+      ? Number(user.sound_volume)
+      : (localPrefs?.soundVolume ?? DEFAULT_SOUND_VOLUME);
+
+  return {
+    enabled,
+    volume: Math.max(0.05, Math.min(0.6, rawVolume)),
+  };
+}

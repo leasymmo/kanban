@@ -53,3 +53,8 @@ export { PropertySelectField } from './PropertySelectField';
 export type { PropertySelectFieldProps } from './PropertySelectField';
 
 export { InfiniteScrollSentinel } from './InfiniteScrollSentinel';
+export { DashboardSkeleton } from './DashboardSkeleton';
+export { ActiveFilterChips } from './ActiveFilterChips';
+export type { ActiveFilterChipItem } from './ActiveFilterChips';
+export { AnimatedNumber } from './AnimatedNumber';
+export type { AnimatedNumberProps } from './AnimatedNumber';

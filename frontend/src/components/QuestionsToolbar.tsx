@@ -9,7 +9,7 @@ import {
 import { AssigneeFilterDropdown, AssigneeFilterLabels } from './AssigneeFilterDropdown';
 import { FilterAccordionSection, MultiFilterOption, UnifiedFilterDropdown } from './UnifiedFilterDropdown';
 import { SortDropdown, SortOptionItem } from './SortDropdown';
-import { Button, SearchInput } from './ui';
+import { ActiveFilterChipItem, ActiveFilterChips, Button, SearchInput } from './ui';
 import {
   Plus,
   RotateCcw,
@@ -178,8 +178,55 @@ export const QuestionsToolbar: React.FC<QuestionsToolbarProps> = React.memo(({
     onChangeAnsweredByMe,
   ]);
 
+  const activeChips = useMemo<ActiveFilterChipItem[]>(() => {
+    const chips: ActiveFilterChipItem[] = [];
+    const trimmed = searchQuery.trim();
+    if (trimmed) {
+      chips.push({
+        id: 'search',
+        label: `« ${trimmed} »`,
+        onRemove: () => onChangeSearchQuery(''),
+      });
+    }
+    if (decisionStatus !== 'all') {
+      chips.push({
+        id: 'decision',
+        label: decisionStatus === 'decided' ? 'Décidées' : 'À trancher',
+        dotClass: decisionStatus === 'decided' ? 'bg-emerald-500' : 'bg-amber-500',
+        onRemove: () => onChangeDecisionStatus('all'),
+      });
+    }
+    if (hasAnswers !== 'all') {
+      chips.push({
+        id: 'answers',
+        label: hasAnswers === 'with_answers' ? 'Avec propositions' : 'Sans proposition',
+        dotClass: hasAnswers === 'with_answers' ? 'bg-sky-500' : 'bg-slate-400',
+        onRemove: () => onChangeHasAnswers('all'),
+      });
+    }
+    if (answeredByMe !== null) {
+      chips.push({
+        id: 'participation',
+        label: answeredByMe ? 'Avec ma réponse' : 'Sans ma réponse',
+        dotClass: answeredByMe ? 'bg-emerald-500' : 'bg-amber-500',
+        onRemove: () => onChangeAnsweredByMe(null),
+      });
+    }
+    return chips;
+  }, [
+    searchQuery,
+    onChangeSearchQuery,
+    decisionStatus,
+    onChangeDecisionStatus,
+    hasAnswers,
+    onChangeHasAnswers,
+    answeredByMe,
+    onChangeAnsweredByMe,
+  ]);
+
   return (
-    <div className="relative z-20 shrink-0 cdh-glass-chrome px-2.5 py-2 sm:px-3 sm:py-2 rounded-cdh-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+    <div className="space-y-1.5 shrink-0">
+      <div className="relative z-20 cdh-glass-chrome px-2.5 py-2 sm:px-3 sm:py-2 rounded-cdh-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0 lg:flex-1 lg:max-w-xs xl:max-w-sm">
         <div className="relative flex-1 min-w-0">
           <SearchInput
@@ -269,6 +316,9 @@ export const QuestionsToolbar: React.FC<QuestionsToolbarProps> = React.memo(({
           </Button>
         )}
       </div>
+      </div>
+
+      <ActiveFilterChips chips={activeChips} onResetAll={onResetFilters} />
     </div>
   );
 });

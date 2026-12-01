@@ -75,24 +75,29 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           className="w-full min-h-[38px] sm:min-h-[34px] pl-8 pr-8 py-1.5 rounded-cdh-md bg-[var(--cdh-surface-control)] border border-transparent text-[13px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] transition-all duration-150 focus:outline-none focus:bg-[var(--cdh-surface-input)] focus:border-[var(--cdh-border-focus)] focus:ring-[3px] focus:ring-[var(--cdh-accent-soft)]"
           {...rest}
         />
-        {value && onClear ? (
+        {onClear ? (
           <button
             type="button"
             onClick={onClear}
+            tabIndex={value ? 0 : -1}
+            aria-hidden={!value}
             aria-label="Effacer la recherche"
-            className="absolute right-1.5 p-1 rounded-full text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control-hover)] cursor-pointer transition-colors"
+            className={`absolute right-1.5 p-1 rounded-full text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control-hover)] transition-[opacity,transform,filter,background-color,color] duration-150 ease-[var(--cdh-ease-out)] motion-reduce:transition-none ${
+              value
+                ? 'opacity-100 scale-100 blur-0 pointer-events-auto cursor-pointer'
+                : 'opacity-0 scale-75 blur-[2px] pointer-events-none'
+            }`}
           >
             <X className="w-3.5 h-3.5" strokeWidth={2} />
           </button>
-        ) : (
-          shortcutHint && (
-            <kbd
-              aria-hidden="true"
-              className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium rounded bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-hairline)] text-[var(--cdh-text-tertiary)] absolute right-2 pointer-events-none"
-            >
-              {shortcutHint}
-            </kbd>
-          )
+        ) : null}
+        {!value && shortcutHint && (
+          <kbd
+            aria-hidden="true"
+            className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium rounded bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-hairline)] text-[var(--cdh-text-tertiary)] absolute right-2 pointer-events-none"
+          >
+            {shortcutHint}
+          </kbd>
         )}
       </div>
     );

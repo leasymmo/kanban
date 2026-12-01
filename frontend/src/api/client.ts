@@ -504,6 +504,17 @@ export const api = {
     });
   },
 
+  async updateMyPreferences(data: { sound_enabled?: boolean; sound_volume?: number }) {
+    return request<{
+      success: boolean;
+      message: string;
+      user: User;
+    }>('/users/me/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+
   // Assistant vocal IA (mode texte temps réel ultra-rapide ou audio compressé)
   async createVoiceDraft(
     payload:

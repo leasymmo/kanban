@@ -364,6 +364,8 @@ function startMockServer(port) {
                 role: 'admin',
                 avatar_color: '#059669',
                 initials: 'CH',
+                sound_enabled: 1,
+                sound_volume: 0.28,
               },
               users: [
                 { id: 1, name: 'Christophe', email: 'c@example.com', role: 'admin', avatar_color: '#059669', initials: 'CH' },
@@ -425,6 +427,26 @@ function startMockServer(port) {
               pending_tasks: [],
               questions: details.questions_page.data,
               meeting_summary: details.meeting_summary,
+            })
+          );
+          return;
+        }
+        if (u.pathname.endsWith('/users/me/preferences')) {
+          const parsedBody = bodyRaw ? JSON.parse(bodyRaw) : {};
+          res.end(
+            JSON.stringify({
+              success: true,
+              message: 'Préférences enregistrées.',
+              user: {
+                id: 1,
+                name: 'Christophe',
+                email: 'c@example.com',
+                role: 'admin',
+                avatar_color: '#059669',
+                initials: 'CH',
+                sound_enabled: parsedBody.sound_enabled ?? 1,
+                sound_volume: parsedBody.sound_volume ?? 0.28,
+              },
             })
           );
           return;
@@ -603,6 +625,32 @@ async function runBrowserE2E(chromePath) {
       returnByValue: true,
     });
     assert(redirOk.result.value, 'La navigation après redirection 301 sous SW actif a échoué');
+
+    // 3b. Tester Palette ⌘K, accordéon sous-tâches et chips de filtres actifs
+    await cdp.send('Runtime.evaluate', {
+      expression: `document.querySelector('button[aria-label*="palette de commandes"]')?.click()`,
+    });
+    await new Promise((r) => setTimeout(r, 450));
+    const cmdOk = await cdp.send('Runtime.evaluate', {
+      expression: `!!document.querySelector('[role="dialog"][aria-label="Palette de commandes"]')`,
+      returnByValue: true,
+    });
+    assert(cmdOk.result.value, 'Palette de commandes ⌘K non ouverte');
+    await cdp.send('Runtime.evaluate', {
+      expression: `Array.from(document.querySelectorAll('[role="dialog"][aria-label="Palette de commandes"] button')).find(b => b.textContent?.includes('onglet Tâches'))?.click()`,
+    });
+    await new Promise((r) => setTimeout(r, 250));
+
+    // Accordéon sous-tâches sur la carte 101
+    await cdp.send('Runtime.evaluate', {
+      expression: `document.querySelector('[data-task-card-id="101"] button[aria-expanded]')?.click()`,
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const subOk = await cdp.send('Runtime.evaluate', {
+      expression: `document.body.innerText.includes('Appeler serrurier')`,
+      returnByValue: true,
+    });
+    assert(subOk.result.value, 'Accordéon sous-tâches TaskCard non ouvert');
 
     // 4. Tester bascule d’onglets Questions & Réunion (cliquer uniquement un bouton visible)
     await cdp.send('Runtime.evaluate', {

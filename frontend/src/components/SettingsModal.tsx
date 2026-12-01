@@ -5,8 +5,7 @@ import { api } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
 import { getUserPreferences, saveUserPreferences } from '../utils/cookies';
 import {
-  DEFAULT_SOUND_ENABLED,
-  DEFAULT_SOUND_VOLUME,
+  resolveUserSoundPrefs,
   soundSystem,
 } from '../audio/soundSystem';
 import { Avatar, AvatarCropper, AvatarCropperHandle, Badge, Button, Modal } from './ui';
@@ -60,24 +59,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
-    const prefs = getUserPreferences(currentUser.id);
-    return prefs.soundEnabled ?? DEFAULT_SOUND_ENABLED;
-  });
-  const [soundVolume, setSoundVolume] = useState<number>(() => {
-    const prefs = getUserPreferences(currentUser.id);
-    return prefs.soundVolume ?? DEFAULT_SOUND_VOLUME;
-  });
+  const initialSound = resolveUserSoundPrefs(currentUser, getUserPreferences(currentUser.id));
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(initialSound.enabled);
+  const [soundVolume, setSoundVolume] = useState<number>(initialSound.volume);
+  const volumeSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    const prefs = getUserPreferences(currentUser.id);
-    const nextEnabled = prefs.soundEnabled ?? DEFAULT_SOUND_ENABLED;
-    const nextVolume = prefs.soundVolume ?? DEFAULT_SOUND_VOLUME;
-    setSoundEnabled(nextEnabled);
-    setSoundVolume(nextVolume);
-    soundSystem.configure({ enabled: nextEnabled, volume: nextVolume });
-  }, [isOpen, currentUser.id]);
+    const resolved = resolveUserSoundPrefs(currentUser, getUserPreferences(currentUser.id));
+    setSoundEnabled(resolved.enabled);
+    setSoundVolume(resolved.volume);
+    soundSystem.configure(resolved);
+  }, [isOpen, currentUser]);
+
+  useEffect(() => {
+    return () => {
+      if (volumeSyncTimerRef.current !== null) {
+        window.clearTimeout(volumeSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  const syncPreferencesToServer = (payload: { sound_enabled?: boolean; sound_volume?: number }) => {
+    api
+      .updateMyPreferences(payload)
+      .then((res) => {
+        if (res.success && res.user) {
+          onUserUpdated(res.user);
+        }
+      })
+      .catch(() => {
+        // Fallback localStorage déjà appliqué
+      });
+  };
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -87,13 +101,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (next) {
       soundSystem.playPreviewSample();
     }
+    syncPreferencesToServer({ sound_enabled: next });
   };
 
   const handleVolumeChange = (nextPct: number) => {
-    const nextVol = Math.max(0.05, Math.min(0.6, (nextPct / 100) * 0.6));
+    const nextVol = Math.max(0.05, Math.min(0.6, Math.round(((nextPct / 100) * 0.6) * 100) / 100));
     setSoundVolume(nextVol);
     soundSystem.configure({ enabled: soundEnabled, volume: nextVol });
     saveUserPreferences(currentUser.id, { soundVolume: nextVol });
+    if (volumeSyncTimerRef.current !== null) {
+      window.clearTimeout(volumeSyncTimerRef.current);
+    }
+    volumeSyncTimerRef.current = window.setTimeout(() => {
+      volumeSyncTimerRef.current = null;
+      syncPreferencesToServer({ sound_volume: nextVol });
+    }, 350);
   };
 
   const isBusy = isSaving || isDeleting;

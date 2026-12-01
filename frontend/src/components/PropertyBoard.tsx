@@ -3,13 +3,14 @@ import { Task, Property, User, TaskPriority, TaskStatus, TaskGroupPage } from '.
 import { TaskCard } from './TaskCard';
 import { useCardDragAndDrop } from '../hooks/useCardDragAndDrop';
 import { useCreatedBatchFocus } from '../hooks/useCreatedBatchFocus';
+import { useBoardCardFlip } from '../hooks/useBoardCardFlip';
 import {
   CreatedTaskBatch,
   getScrollBehavior,
   scrollContainersAndHighlightTasks,
 } from '../utils/taskMotion';
 import { ensureWhiteTextContrast } from '../utils/color';
-import { Badge, InfiniteScrollSentinel, ProgressBar } from './ui';
+import { AnimatedNumber, Badge, InfiniteScrollSentinel, ProgressBar } from './ui';
 import { Home, Plus, EyeOff, Eye } from 'lucide-react';
 
 interface PropertySectionModel {
@@ -310,6 +311,11 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({
     [hideEmptyProperties, allSections]
   );
 
+  const flipSignature = useMemo(
+    () => sections.map((s) => `${s.id}:${s.tasks.map((t) => t.id).join(',')}`).join('|'),
+    [sections]
+  );
+
   const effectiveActiveId = useMemo(() => {
     if (sections.length === 0) return null;
     if (activePropertyId !== null && sections.some((s) => s.id === activePropertyId)) {
@@ -443,6 +449,12 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({
     onDropReorder: handleDropReorder,
   });
 
+  useBoardCardFlip({
+    containerRef: railRef,
+    signature: flipSignature,
+    enabled: !draggedTaskId,
+  });
+
   const scrollToProperty = useCallback(
     (propertyId: number) => {
       const idx = sections.findIndex((s) => s.id === propertyId);
@@ -546,7 +558,7 @@ export const PropertyBoard: React.FC<PropertyBoardProps> = ({
                 />
                 <span className="truncate max-w-[140px]">{section.name}</span>
                 <span className="opacity-70 text-[10.5px]">
-                  {section.remainingCount > 0 ? section.remainingCount : section.totalCount}
+                  <AnimatedNumber value={section.remainingCount > 0 ? section.remainingCount : section.totalCount} />
                 </span>
               </button>
             );

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, CheckSquare, CornerDownRight, Square, X } from 'lucide-react';
+import { Check, CornerDownRight, Square, X } from 'lucide-react';
 import { BlurredIconSwap } from '../BlurredIconSwap';
 import { HierarchicalSubtask, SUBTASK_DEPTH_THEME } from '../../utils/subtasks';
 
@@ -73,10 +73,23 @@ export const TaskSubtaskTree: React.FC<TaskSubtaskTreeProps> = ({
               active={isDone}
               className="mt-0.5 shrink-0"
               activeIcon={
-                <CheckSquare
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.85}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
                   className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-[var(--cdh-success)]`}
-                  strokeWidth={1.75}
-                />
+                >
+                  <rect x="3" y="3" width="18" height="18" rx="4" />
+                  <path
+                    key={isDone ? 'checked' : 'unchecked'}
+                    d="M8.5 12.2l2.3 2.4 4.7-5.1"
+                    className={isDone ? 'cdh-check-stroke' : undefined}
+                  />
+                </svg>
               }
               inactiveIcon={
                 <Square

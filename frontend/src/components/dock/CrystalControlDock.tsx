@@ -19,7 +19,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { ensureWhiteTextContrast } from '../../utils/color';
 import { hasFinalDecision } from '../../utils/questions';
 import { playSound } from '../../audio/soundSystem';
-import { Avatar } from '../ui';
+import { AnimatedNumber, Avatar } from '../ui';
 import { useCrystalDockState } from './CrystalDockContext';
 import { FluidOrb } from './FluidOrb';
 import {
@@ -969,7 +969,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
                   aria-hidden="true"
                   className="cdh-dock-badge absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 font-mono text-[8.5px] font-bold leading-none tabular-nums"
                 >
-                  {sat.badge}
+                  <AnimatedNumber value={sat.badge} />
                 </span>
               )}
             </button>

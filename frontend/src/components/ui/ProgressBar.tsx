@@ -29,12 +29,12 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
         aria-valuenow={Math.round(clamped)}
         aria-valuemin={0}
         aria-valuemax={100}
-        className={`w-full rounded-full overflow-hidden bg-[var(--cdh-surface-control)] ${
+        className={`w-full rounded-full overflow-hidden bg-[var(--cdh-surface-control)] transition-shadow duration-300 ${
           size === 'sm' ? 'h-1.5' : 'h-2'
-        }`}
+        } ${isComplete ? 'cdh-progress-complete' : ''}`}
       >
         <div
-          className="h-full rounded-full transition-all duration-300 ease-out"
+          className="h-full rounded-full transition-[width,background-color] duration-300 ease-out motion-reduce:transition-none"
           style={{
             width: `${clamped}%`,
             backgroundColor: isComplete ? 'var(--cdh-success-accent)' : 'var(--cdh-accent)',

@@ -23,7 +23,7 @@ import { AssigneeFilterDropdown } from './AssigneeFilterDropdown';
 import { FilterAccordionSection, MultiFilterOption, UnifiedFilterDropdown } from './UnifiedFilterDropdown';
 import { SortDropdown, SortOptionItem } from './SortDropdown';
 import { ViewModeDropdown } from './ViewModeDropdown';
-import { Button, SearchInput } from './ui';
+import { ActiveFilterChipItem, ActiveFilterChips, Button, SearchInput } from './ui';
 import {
   Plus,
   Home,
@@ -247,8 +247,126 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
 
   const isBoardView = taskViewMode !== 'list';
 
+  const activeChips = useMemo<ActiveFilterChipItem[]>(() => {
+    const chips: ActiveFilterChipItem[] = [];
+    const trimmed = taskSearchQuery.trim();
+    if (trimmed) {
+      chips.push({
+        id: 'search',
+        label: `« ${trimmed} »`,
+        onRemove: () => onChangeSearchQuery(''),
+      });
+    }
+
+    if (hiddenStatuses.length > 0 && hiddenStatuses.length <= 2) {
+      hiddenStatuses.forEach((st) => {
+        const meta = TASK_STATUS_OPTIONS.find((s) => s.id === st);
+        chips.push({
+          id: `status-${st}`,
+          label: `Sans ${meta?.label || st}`,
+          dotClass: meta?.dotClass,
+          onRemove: () => onToggleStatus(st),
+        });
+      });
+    } else if (hiddenStatuses.length >= 3) {
+      chips.push({
+        id: 'statuses-group',
+        label: `Statuts filtrés (${ALL_STATUS_IDS.length - hiddenStatuses.length}/${ALL_STATUS_IDS.length})`,
+        onRemove: () => onSetHiddenStatuses([]),
+      });
+    }
+
+    if (hiddenPriorities.length > 0 && hiddenPriorities.length <= 2) {
+      hiddenPriorities.forEach((pr) => {
+        const meta = TASK_PRIORITY_OPTIONS.find((p) => p.id === pr);
+        chips.push({
+          id: `prio-${pr}`,
+          label: `Sans prio : ${meta?.label || pr}`,
+          dotClass: meta?.dotClass,
+          onRemove: () => onTogglePriority(pr),
+        });
+      });
+    } else if (hiddenPriorities.length >= 3) {
+      chips.push({
+        id: 'prios-group',
+        label: `Priorités filtrées (${ALL_PRIORITY_IDS.length - hiddenPriorities.length}/${ALL_PRIORITY_IDS.length})`,
+        onRemove: () => onSetHiddenPriorities([]),
+      });
+    }
+
+    if (hiddenPropertyIds.length > 0 && hiddenPropertyIds.length <= 2) {
+      hiddenPropertyIds.forEach((pid) => {
+        const opt = propertyOptions.find((p) => p.id === pid);
+        chips.push({
+          id: `prop-${pid}`,
+          label: `Sans ${opt?.label || 'logement'}`,
+          dotColor: opt?.dotColor,
+          dotClass: opt?.dotClass,
+          onRemove: () => onToggleProperty(pid),
+        });
+      });
+    } else if (hiddenPropertyIds.length >= 3) {
+      const visibleCount = Math.max(0, allPropertyFilterIds.length - hiddenPropertyIds.length);
+      chips.push({
+        id: 'props-group',
+        label: `${visibleCount}/${allPropertyFilterIds.length} logements`,
+        onRemove: () => onSetHiddenProperties([]),
+      });
+    }
+
+    if (taskDueState !== 'all') {
+      const dueMeta = TASK_DUE_STATE_OPTIONS.find((d) => d.id === taskDueState);
+      chips.push({
+        id: 'due-state',
+        label: dueMeta?.label || taskDueState,
+        onRemove: () => onChangeDueState('all'),
+      });
+    }
+
+    if (taskStarredOnly) {
+      chips.push({
+        id: 'starred',
+        label: 'Prioritaires',
+        dotClass: 'bg-amber-500',
+        onRemove: onToggleStarredOnly,
+      });
+    }
+
+    if (taskUnplannedOnly) {
+      chips.push({
+        id: 'unplanned',
+        label: 'Hors réunion',
+        dotClass: 'bg-sky-500',
+        onRemove: onToggleUnplannedOnly,
+      });
+    }
+
+    return chips;
+  }, [
+    taskSearchQuery,
+    onChangeSearchQuery,
+    hiddenStatuses,
+    onToggleStatus,
+    onSetHiddenStatuses,
+    hiddenPriorities,
+    onTogglePriority,
+    onSetHiddenPriorities,
+    hiddenPropertyIds,
+    propertyOptions,
+    allPropertyFilterIds.length,
+    onToggleProperty,
+    onSetHiddenProperties,
+    taskDueState,
+    onChangeDueState,
+    taskStarredOnly,
+    onToggleStarredOnly,
+    taskUnplannedOnly,
+    onToggleUnplannedOnly,
+  ]);
+
   return (
-    <div className="relative z-20 shrink-0 cdh-glass-chrome px-2.5 py-2 sm:px-3 sm:py-2 rounded-cdh-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+    <div className="space-y-1.5 shrink-0">
+      <div className="relative z-20 cdh-glass-chrome px-2.5 py-2 sm:px-3 sm:py-2 rounded-cdh-xl flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0 lg:flex-1 lg:max-w-xs xl:max-w-sm">
         <div className="relative flex-1 min-w-0">
           <SearchInput
@@ -344,6 +462,9 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
           </Button>
         )}
       </div>
+      </div>
+
+      <ActiveFilterChips chips={activeChips} onResetAll={onResetFilters} />
     </div>
   );
 });

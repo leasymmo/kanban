@@ -49,14 +49,14 @@ import { TasksTab } from './components/TasksTab';
 import { CrystalControlDock } from './components/dock/CrystalControlDock';
 import { DOCK_TAB_ORDER, usePrismTabStage } from './components/dock/dockMotion';
 import {
-  DEFAULT_SOUND_ENABLED,
-  DEFAULT_SOUND_VOLUME,
   playSound,
+  resolveUserSoundPrefs,
   soundSystem,
 } from './audio/soundSystem';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 import { useMediaQuery } from './hooks/useMediaQuery';
-import { RefreshCw, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
+import { DashboardSkeleton } from './components/ui';
 
 const LoginPage = React.lazy(() =>
   import('./components/LoginPage').then((m) => ({ default: m.LoginPage }))
@@ -85,6 +85,9 @@ const AdminPanelModal = React.lazy(() =>
 const SettingsModal = React.lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
+const CommandPaletteModal = React.lazy(() =>
+  import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+);
 
 function sortProperties(list: Property[]): Property[] {
   return [...list].sort(
@@ -95,12 +98,7 @@ function sortProperties(list: Property[]): Property[] {
   );
 }
 
-const ViewLoadingFallback: React.FC = () => (
-  <div className="flex flex-col items-center justify-center py-24">
-    <RefreshCw className="w-7 h-7 animate-spin text-[var(--cdh-accent)] mb-2.5" strokeWidth={1.75} />
-    <p className="text-xs font-medium text-[var(--cdh-text-secondary)]">Chargement…</p>
-  </div>
-);
+const ViewLoadingFallback: React.FC = () => <DashboardSkeleton tab="questions" />;
 
 export const App: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
@@ -185,6 +183,7 @@ export const App: React.FC = () => {
   const [isCloseSprintModalOpen, setIsCloseSprintModalOpen] = useState(false);
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isMeetingQuickModalOpen, setIsMeetingQuickModalOpen] = useState(false);
   const [editingPendingTask, setEditingPendingTask] = useState<Task | null>(null);
   const [isQuestionModalOpen, setIsQuestionModalOpen] = useState(false);
@@ -599,11 +598,15 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!currentUser) return;
-    const prefs = getUserPreferences(currentUser.id);
-    soundSystem.configure({
-      enabled: prefs.soundEnabled ?? DEFAULT_SOUND_ENABLED,
-      volume: prefs.soundVolume ?? DEFAULT_SOUND_VOLUME,
-    });
+    const localPrefs = getUserPreferences(currentUser.id);
+    const resolved = resolveUserSoundPrefs(currentUser, localPrefs);
+    soundSystem.configure(resolved);
+    if (currentUser.sound_enabled !== undefined || currentUser.sound_volume !== undefined) {
+      saveUserPreferences(currentUser.id, {
+        soundEnabled: resolved.enabled,
+        soundVolume: resolved.volume,
+      });
+    }
   }, [currentUser]);
 
   useEffect(() => {
@@ -878,6 +881,37 @@ export const App: React.FC = () => {
     },
   });
 
+  // Raccourci global desktop ⌘K / Ctrl+K pour ouvrir la palette de commandes
+  useEffect(() => {
+    if (!currentUser || isLoading || apiError) return;
+    const handlePaletteKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        const otherModalOpen =
+          isTaskModalOpen ||
+          isCloseSprintModalOpen ||
+          isMeetingQuickModalOpen ||
+          isAdminPanelOpen ||
+          isSettingsOpen ||
+          isQuestionModalOpen;
+        if (otherModalOpen) return;
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handlePaletteKey);
+    return () => window.removeEventListener('keydown', handlePaletteKey);
+  }, [
+    currentUser,
+    isLoading,
+    apiError,
+    isTaskModalOpen,
+    isCloseSprintModalOpen,
+    isMeetingQuickModalOpen,
+    isAdminPanelOpen,
+    isSettingsOpen,
+    isQuestionModalOpen,
+  ]);
+
   // Raccourcis clavier globaux pour les onglets Tâches & Questions (N / + / = et Q)
   useEffect(() => {
     if (!currentUser || isLoading || apiError || activeTab === 'meeting') return;
@@ -897,6 +931,7 @@ export const App: React.FC = () => {
         (isAdminPanelOpen && currentUser.role === 'admin') ||
         isSettingsOpen ||
         isQuestionModalOpen ||
+        isCommandPaletteOpen ||
         !!document.querySelector('[role="dialog"], [role="alertdialog"]');
       if (hasModalOpen) return;
 
@@ -967,6 +1002,7 @@ export const App: React.FC = () => {
     isAdminPanelOpen,
     isSettingsOpen,
     isQuestionModalOpen,
+    isCommandPaletteOpen,
     openModalAfterTabSync,
     openCreateTaskModal,
   ]);
@@ -1025,7 +1061,8 @@ export const App: React.FC = () => {
     isMeetingQuickModalOpen ||
     (isAdminPanelOpen && currentUser?.role === 'admin') ||
     isSettingsOpen ||
-    isQuestionModalOpen;
+    isQuestionModalOpen ||
+    isCommandPaletteOpen;
 
   const handleVoiceDraftReady = useCallback(
     (res: VoiceDraftResponse) => {
@@ -1130,6 +1167,7 @@ export const App: React.FC = () => {
         onLogout={handleLogout}
         onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
@@ -1164,12 +1202,7 @@ export const App: React.FC = () => {
         )}
 
         {isLoading ? (
-          <div className="flex flex-col items-center justify-center py-24">
-            <RefreshCw className="w-8 h-8 animate-spin text-[var(--cdh-accent)] mb-3" strokeWidth={1.75} />
-            <p className="text-sm font-medium text-[var(--cdh-text-secondary)]">
-              Chargement du tableau de bord Carré d'Hôtes…
-            </p>
-          </div>
+          <DashboardSkeleton tab={activeTab} />
         ) : (
           <>
             {activeTab === 'tasks' && (
@@ -1564,6 +1597,72 @@ export const App: React.FC = () => {
                 loadSprintDetails(currentSprintId);
               }
             }}
+          />
+        </Suspense>
+      )}
+
+      {isCommandPaletteOpen && currentUser && (
+        <Suspense fallback={null}>
+          <CommandPaletteModal
+            isOpen
+            onClose={() => setIsCommandPaletteOpen(false)}
+            currentUser={currentUser}
+            users={allUsers}
+            sprints={sprints}
+            currentSprintId={currentSprintId}
+            loadedTasks={paginatedTasks.loadedTasks}
+            activeTab={activeTab}
+            taskViewMode={taskViewMode}
+            theme={theme}
+            soundEnabled={resolveUserSoundPrefs(currentUser, getUserPreferences(currentUser.id)).enabled}
+            canWrite={canWriteActiveSprint}
+            isReadOnly={isReadOnly}
+            onChangeTab={handleChangeTab}
+            onChangeViewMode={handleChangeViewMode}
+            onSelectSprint={handleSelectSprint}
+            onFilterByAssignee={(filter) => taskFilters.setTaskFilter(filter)}
+            onCreateTask={() =>
+              openCreateTaskModal({
+                status: 'todo',
+                propertyId: null,
+                assignedTo: currentUser.id,
+                source: 'tasks',
+              })
+            }
+            onCreateQuestion={() => {
+              handleChangeTab('questions');
+              setVoiceQuestionDraft(null);
+              setEditingMeetingQuestion(null);
+              setIsQuestionModalOpen(true);
+            }}
+            onOpenTask={handleEditTask}
+            onToggleTheme={toggleTheme}
+            onToggleSound={() => {
+              const currentPrefs = resolveUserSoundPrefs(
+                currentUser,
+                getUserPreferences(currentUser.id)
+              );
+              const nextEnabled = !currentPrefs.enabled;
+              soundSystem.configure({ enabled: nextEnabled, volume: currentPrefs.volume });
+              saveUserPreferences(currentUser.id, { soundEnabled: nextEnabled });
+              setCurrentUser((prev) =>
+                prev ? { ...prev, sound_enabled: nextEnabled ? 1 : 0 } : prev
+              );
+              if (nextEnabled) {
+                soundSystem.playPreviewSample();
+              }
+              api.updateMyPreferences({ sound_enabled: nextEnabled }).catch(() => {});
+              showToast(nextEnabled ? 'Sons activés.' : 'Sons coupés.', 'info');
+            }}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenAdminPanel={
+              currentUser.role === 'admin' ? () => setIsAdminPanelOpen(true) : undefined
+            }
+            onOpenCloseSprintModal={
+              activeSprint && activeSprint.status === 'active' && currentUser.role === 'admin'
+                ? handleOpenCloseSprintModal
+                : undefined
+            }
           />
         </Suspense>
       )}

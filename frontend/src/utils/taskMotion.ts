@@ -765,6 +765,10 @@ export function scheduleTaskMotionFeedback(options: {
     }
 
     if (mode === 'move' && snapshot) {
+      if (el.dataset.cdhFlipping === '1') {
+        triggerHaloOnElement(el, tone);
+        return;
+      }
       const prevFlip = flipAnimations.get(el);
       if (prevFlip) {
         prevFlip.cancel();

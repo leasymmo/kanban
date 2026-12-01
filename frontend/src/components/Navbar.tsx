@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { User, Sprint } from '../types';
 import { SprintSelector } from './SprintSelector';
@@ -7,7 +7,7 @@ import { useModalDialog } from '../hooks/useModalDialog';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
   CheckSquare, HelpCircle, Users, Shield, UserCheck, Eye,
-  LogOut, ChevronDown, Sun, Moon, Menu, X, Lock, Settings
+  LogOut, ChevronDown, Sun, Moon, Menu, X, Lock, Settings, Command
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -21,6 +21,7 @@ interface NavbarProps {
   onLogout: () => void;
   onOpenAdminPanel?: () => void;
   onOpenSettings?: () => void;
+  onOpenCommandPalette?: () => void;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }
@@ -156,6 +157,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   onOpenAdminPanel,
   onOpenSettings,
+  onOpenCommandPalette,
   theme = 'light',
   onToggleTheme
 }) => {
@@ -164,6 +166,38 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const navBtnRefs = useRef<Partial<Record<'tasks' | 'questions' | 'meeting', HTMLButtonElement | null>>>({});
+  const [navPill, setNavPill] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const syncNavPill = useCallback(() => {
+    const navEl = navRef.current;
+    const btnEl = navBtnRefs.current[activeTab];
+    if (!navEl || !btnEl) return;
+    const width = btnEl.offsetWidth;
+    if (width <= 0) return;
+    setNavPill({
+      left: btnEl.offsetLeft,
+      width,
+      ready: true,
+    });
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    syncNavPill();
+  }, [syncNavPill, isDesktop]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => syncNavPill());
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [syncNavPill]);
 
   const mobileCenterRef = useModalDialog<HTMLDivElement>({
     isOpen: !isDesktop && isMobileCenterOpen,
@@ -298,24 +332,41 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Segmented Control (Tablette md+ & Desktop) */}
           <nav
+            ref={navRef}
             aria-label="Navigation principale"
-            className="hidden md:flex items-center gap-1 bg-[var(--cdh-surface-control)] p-[3px] rounded-cdh-md shrink-0"
+            className="relative hidden md:flex items-center gap-1 bg-[var(--cdh-surface-control)] p-[3px] rounded-cdh-md shrink-0"
           >
+            {navPill.ready && navPill.width > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute top-[3px] bottom-[3px] left-0 rounded-cdh-sm bg-[var(--cdh-surface-card-hover)] shadow-cdh-card pointer-events-none transition-[transform,width] duration-260 ease-[var(--cdh-ease-spring)] motion-reduce:transition-none"
+                style={{
+                  width: `${navPill.width}px`,
+                  transform: `translate3d(${navPill.left}px, 0, 0)`,
+                }}
+              />
+            )}
             {NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
+                  ref={(el) => {
+                    navBtnRefs.current[item.id] = el;
+                  }}
                   type="button"
                   onClick={() => onChangeTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex items-center gap-1.5 lg:gap-2 px-3 lg:px-3.5 py-1 min-h-[28px] rounded-cdh-sm text-[12.5px] font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+                  className={`relative z-[1] flex items-center gap-1.5 lg:gap-2 px-3 lg:px-3.5 py-1 min-h-[28px] rounded-cdh-sm text-[12.5px] font-semibold transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
                     isActive
-                      ? 'bg-[var(--cdh-surface-card-hover)] text-[var(--cdh-text-primary)] shadow-cdh-card'
+                      ? (!navPill.ready ? 'bg-[var(--cdh-surface-card-hover)] shadow-cdh-card ' : '') +
+                        'text-[var(--cdh-text-primary)]'
                       : 'text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)]'
                   }`}
                 >
-                  <span className={isActive ? 'text-[var(--cdh-accent)]' : ''}>{item.icon}</span>
+                  <span className={`transition-colors duration-150 ${isActive ? 'text-[var(--cdh-accent)]' : ''}`}>
+                    {item.icon}
+                  </span>
                   <span className="lg:hidden">{item.mobileLabel}</span>
                   <span className="hidden lg:inline">{item.label}</span>
                 </button>
@@ -323,8 +374,20 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Actions droite : Thème + Profil Associé */}
+          {/* Actions droite : Palette ⌘K + Thème + Profil Associé */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {onOpenCommandPalette && (
+              <button
+                type="button"
+                onClick={onOpenCommandPalette}
+                aria-label="Ouvrir la palette de commandes (⌘K)"
+                title="Commandes rapides (⌘K / Ctrl+K)"
+                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-[32px] rounded-full bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] border border-[var(--cdh-border-hairline)] text-[11px] font-medium text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] transition-all active:scale-95 cursor-pointer"
+              >
+                <Command className="w-3 h-3 text-[var(--cdh-text-tertiary)]" strokeWidth={2} />
+                <span>K</span>
+              </button>
+            )}
             {onToggleTheme && (
               <button
                 type="button"

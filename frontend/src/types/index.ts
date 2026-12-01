@@ -8,6 +8,8 @@ export interface User {
   avatar_color: string;
   initials: string;
   avatar_url?: string | null;
+  sound_enabled?: number | boolean;
+  sound_volume?: number;
 }
 
 export interface Property {

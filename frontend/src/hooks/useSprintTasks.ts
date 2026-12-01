@@ -7,6 +7,7 @@ import {
   scheduleTaskMotionFeedback,
 } from '../utils/taskMotion';
 import { useConfirm } from '../components/ui';
+import { ToastOptions } from '../contexts/ToastContext';
 import { playSound, playTaskStatusSound } from '../audio/soundSystem';
 
 export interface TaskStoreAdapter {
@@ -34,8 +35,8 @@ interface UseSprintTasksOptions {
   allUsers: User[];
   properties: Property[];
   store: TaskStoreAdapter;
-  onSuccess?: (message: string) => void;
-  onError?: (message: string) => void;
+  onSuccess?: (message: string, options?: ToastOptions) => void;
+  onError?: (message: string, options?: ToastOptions) => void;
 }
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
@@ -57,8 +58,8 @@ export function useSprintTasks({
   const confirm = useConfirm();
 
   const notifySuccess = useCallback(
-    (msg: string) => {
-      onSuccess?.(msg);
+    (msg: string, options?: ToastOptions) => {
+      onSuccess?.(msg, options);
     },
     [onSuccess]
   );
@@ -286,9 +287,12 @@ export function useSprintTasks({
     [currentSprintId, currentUser, allUsers, properties, store, notifySuccess, notifyError]
   );
 
-  const updateTaskStatus = useCallback(
-    async (taskId: number, newStatus: TaskStatus) => {
+  const applyStatusChange = useCallback(
+    async (taskId: number, newStatus: TaskStatus, allowUndo: boolean) => {
       const prevTask = store.findTask(taskId);
+      const prevStatus = (prevTask?.status === 'pending' ? 'todo' : prevTask?.status) as
+        | TaskStatus
+        | undefined;
       const snapshot = captureTaskSnapshot(taskId);
       const fallbackSelector = prevTask?.assigned_to
         ? `[data-retro-accordion-trigger="${prevTask.assigned_to}"]`
@@ -307,7 +311,22 @@ export function useSprintTasks({
       try {
         await api.updateTaskStatus(taskId, newStatus, currentSprintId || undefined);
         store.refreshSummary?.();
-        notifySuccess(`Statut mis à jour : ${STATUS_LABELS[newStatus]}`);
+        const canUndo = allowUndo && !!prevStatus && prevStatus !== newStatus;
+        notifySuccess(
+          allowUndo
+            ? `Statut mis à jour : ${STATUS_LABELS[newStatus]}`
+            : `Statut rétabli : ${STATUS_LABELS[newStatus]}`,
+          canUndo
+            ? {
+                action: {
+                  label: 'Annuler',
+                  onClick: () => {
+                    void applyStatusChange(taskId, prevStatus, false);
+                  },
+                },
+              }
+            : undefined
+        );
       } catch (err: any) {
         if (!isNetworkError(err)) {
           if (prevTask) {
@@ -320,10 +339,20 @@ export function useSprintTasks({
     [currentSprintId, store, notifySuccess, notifyError]
   );
 
+  const updateTaskStatus = useCallback(
+    async (taskId: number, newStatus: TaskStatus) => {
+      await applyStatusChange(taskId, newStatus, true);
+    },
+    [applyStatusChange]
+  );
+
   const reorderKanbanTask = useCallback(
     async (taskId: number, targetStatus: TaskStatus, orderedColumnTaskIds: number[]) => {
       const prevTask = store.findTask(taskId);
-      const statusChanged = prevTask && prevTask.status !== targetStatus;
+      const prevStatus = (prevTask?.status === 'pending' ? 'todo' : prevTask?.status) as
+        | TaskStatus
+        | undefined;
+      const statusChanged = !!prevStatus && prevStatus !== targetStatus;
       const snapshot = captureTaskSnapshot(taskId);
 
       store.moveTask({
@@ -357,7 +386,17 @@ export function useSprintTasks({
           notifySuccess(
             statusChanged
               ? `Tâche déplacée vers ${STATUS_LABELS[targetStatus]}.`
-              : 'Ordre des tâches mis à jour.'
+              : 'Ordre des tâches mis à jour.',
+            statusChanged && prevStatus
+              ? {
+                  action: {
+                    label: 'Annuler',
+                    onClick: () => {
+                      void applyStatusChange(taskId, prevStatus, false);
+                    },
+                  },
+                }
+              : undefined
           );
         } catch (err: any) {
           if (!isNetworkError(err)) {
@@ -367,13 +406,14 @@ export function useSprintTasks({
         }
       }
     },
-    [currentSprintId, store, notifySuccess, notifyError]
+    [currentSprintId, store, notifySuccess, notifyError, applyStatusChange]
   );
 
   const moveTaskProperty = useCallback(
     async (taskId: number, targetPropertyId: number | null, orderedSectionTaskIds: number[]) => {
       const prevTask = store.findTask(taskId);
-      const propertyChanged = (prevTask?.property_id ?? null) !== targetPropertyId;
+      const prevPropertyId = prevTask?.property_id ?? null;
+      const propertyChanged = prevPropertyId !== targetPropertyId;
       const targetProp = targetPropertyId ? properties.find((p) => p.id === targetPropertyId) : null;
       const snapshot = captureTaskSnapshot(taskId);
 
@@ -408,7 +448,50 @@ export function useSprintTasks({
               ? targetProp
                 ? `Tâche déplacée vers « ${targetProp.name} ».`
                 : 'Tâche déplacée vers « Sans logement ».'
-              : 'Ordre des tâches mis à jour.'
+              : 'Ordre des tâches mis à jour.',
+            propertyChanged && prevTask
+              ? {
+                  action: {
+                    label: 'Annuler',
+                    onClick: () => {
+                      const undoProp = prevPropertyId
+                        ? properties.find((p) => p.id === prevPropertyId)
+                        : null;
+                      const undoSnap = captureTaskSnapshot(taskId);
+                      store.moveTask({
+                        taskId,
+                        targetPropertyId: prevPropertyId,
+                        propertyPatch: {
+                          property_name: undoProp?.name || undefined,
+                          property_color: undoProp?.color || undefined,
+                          property_code: undoProp?.code || undefined,
+                        },
+                      });
+                      playSound('kanban');
+                      scheduleTaskMotionFeedback({
+                        taskId,
+                        tone: 'accent',
+                        mode: 'move',
+                        snapshot: undoSnap,
+                      });
+                      api
+                        .updateTask(taskId, {
+                          property_id: prevPropertyId,
+                          sprint_id: currentSprintId || undefined,
+                        })
+                        .then(() => {
+                          notifySuccess('Déplacement de logement annulé.');
+                        })
+                        .catch((err: any) => {
+                          if (!isNetworkError(err)) {
+                            void store.fallbackReload?.();
+                            notifyError(err, 'Impossible de restaurer le logement.');
+                          }
+                        });
+                    },
+                  },
+                }
+              : undefined
           );
         } catch (err: any) {
           if (!isNetworkError(err)) {
@@ -421,9 +504,10 @@ export function useSprintTasks({
     [currentSprintId, properties, store, notifySuccess, notifyError]
   );
 
-  const assignTask = useCallback(
-    async (taskId: number, userId: number | null) => {
+  const applyAssignTask = useCallback(
+    async (taskId: number, userId: number | null, allowUndo: boolean) => {
       const prevTask = store.findTask(taskId);
+      const prevAssignedTo = prevTask?.assigned_to ?? null;
       const targetUser = userId ? allUsers.find((u) => u.id === userId) : undefined;
       const snapshot = captureTaskSnapshot(taskId);
 
@@ -453,10 +537,21 @@ export function useSprintTasks({
         }
         store.refreshFacets?.();
         store.refreshSummary?.();
+        const canUndo = allowUndo && !!prevTask && prevAssignedTo !== userId;
         notifySuccess(
           targetUser
             ? `Tâche attribuée à ${targetUser.name}.`
-            : 'Responsable retiré (tâche à attribuer).'
+            : 'Responsable retiré (tâche à attribuer).',
+          canUndo
+            ? {
+                action: {
+                  label: 'Annuler',
+                  onClick: () => {
+                    void applyAssignTask(taskId, prevAssignedTo, false);
+                  },
+                },
+              }
+            : undefined
         );
       } catch (err: any) {
         if (!isNetworkError(err)) {
@@ -470,9 +565,25 @@ export function useSprintTasks({
     [currentSprintId, allUsers, store, notifySuccess, notifyError]
   );
 
-  const quickUpdateTask = useCallback(
-    async (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => {
+  const assignTask = useCallback(
+    async (taskId: number, userId: number | null) => {
+      await applyAssignTask(taskId, userId, true);
+    },
+    [applyAssignTask]
+  );
+
+  const applyQuickUpdate = useCallback(
+    async (
+      taskId: number,
+      patch: { priority?: TaskPriority; due_date?: string | null },
+      allowUndo: boolean
+    ) => {
       const prevTask = store.findTask(taskId);
+      const undoPatch: { priority?: TaskPriority; due_date?: string | null } = {};
+      if (prevTask) {
+        if (patch.priority !== undefined) undoPatch.priority = prevTask.priority;
+        if (patch.due_date !== undefined) undoPatch.due_date = prevTask.due_date ?? null;
+      }
       const snapshot = captureTaskSnapshot(taskId);
       store.patchTask(taskId, (t) => ({ ...t, ...patch }));
       playSound('update');
@@ -489,10 +600,28 @@ export function useSprintTasks({
           ...patch,
         });
         store.refreshFacets?.();
+        const canUndo = allowUndo && !!prevTask;
+        const undoOpt = canUndo
+          ? {
+              action: {
+                label: 'Annuler',
+                onClick: () => {
+                  void applyQuickUpdate(taskId, undoPatch, false);
+                },
+              },
+            }
+          : undefined;
         if (patch.priority !== undefined) {
-          notifySuccess('Priorité mise à jour.');
+          notifySuccess(allowUndo ? 'Priorité mise à jour.' : 'Priorité rétablie.', undoOpt);
         } else if (patch.due_date !== undefined) {
-          notifySuccess(patch.due_date ? 'Échéance mise à jour.' : 'Échéance retirée.');
+          notifySuccess(
+            allowUndo
+              ? patch.due_date
+                ? 'Échéance mise à jour.'
+                : 'Échéance retirée.'
+              : 'Échéance rétablie.',
+            undoOpt
+          );
         }
       } catch (err: any) {
         if (!isNetworkError(err)) {
@@ -504,6 +633,13 @@ export function useSprintTasks({
       }
     },
     [currentSprintId, store, notifySuccess, notifyError]
+  );
+
+  const quickUpdateTask = useCallback(
+    async (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => {
+      await applyQuickUpdate(taskId, patch, true);
+    },
+    [applyQuickUpdate]
   );
 
   const deleteTask = useCallback(
@@ -618,8 +754,8 @@ export function useSprintTasks({
     [currentSprintId, store, notifySuccess, notifyError]
   );
 
-  const toggleStar = useCallback(
-    async (taskId: number) => {
+  const applyToggleStar = useCallback(
+    async (taskId: number, allowUndo: boolean) => {
       const prevTask = store.findTask(taskId);
       const wasStarred = !!prevTask?.is_starred;
       const snapshot = captureTaskSnapshot(taskId);
@@ -641,7 +777,19 @@ export function useSprintTasks({
       try {
         await api.toggleTaskStar(taskId, currentSprintId || undefined);
         store.refreshFacets?.();
-        notifySuccess(wasStarred ? 'Mise en avant retirée.' : 'Tâche mise en avant pour la réunion.');
+        notifySuccess(
+          wasStarred ? 'Mise en avant retirée.' : 'Tâche mise en avant pour la réunion.',
+          allowUndo
+            ? {
+                action: {
+                  label: 'Annuler',
+                  onClick: () => {
+                    void applyToggleStar(taskId, false);
+                  },
+                },
+              }
+            : undefined
+        );
       } catch (err: any) {
         if (!isNetworkError(err)) {
           store.patchTask(taskId, (t) => ({ ...t, is_starred: wasStarred }));
@@ -650,6 +798,13 @@ export function useSprintTasks({
       }
     },
     [currentSprintId, store, notifySuccess, notifyError]
+  );
+
+  const toggleStar = useCallback(
+    async (taskId: number) => {
+      await applyToggleStar(taskId, true);
+    },
+    [applyToggleStar]
   );
 
   return {

@@ -335,3 +335,123 @@
   transform-origin: center;
   animation: cdh-voice-bar 0.72s ease-in-out infinite;
 }
+
+/* ==========================================================================
+   Motion Enhancements — Skeletons, Progress Glow, Checkmarks, Toasts & Chips
+   ========================================================================== */
+@keyframes cdh-skeleton-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.cdh-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--cdh-surface-control) 0%,
+    var(--cdh-surface-card-hover) 45%,
+    var(--cdh-surface-control) 90%
+  );
+  background-size: 200% 100%;
+  animation: cdh-skeleton-sweep 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes cdh-number-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cdh-number-pop {
+  display: inline-block;
+  animation: cdh-number-pop 280ms var(--cdh-ease-spring, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes cdh-check-draw {
+  0% {
+    stroke-dashoffset: 18;
+    opacity: 0.4;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.cdh-check-stroke {
+  stroke-dasharray: 18;
+  stroke-dashoffset: 0;
+  animation: cdh-check-draw 260ms var(--cdh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+@keyframes cdh-progress-complete-glow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.45);
+  }
+  60% {
+    box-shadow: 0 0 12px 2px rgba(52, 199, 89, 0.35);
+  }
+  100% {
+    box-shadow: 0 0 6px 0 rgba(52, 199, 89, 0.16);
+  }
+}
+
+.cdh-progress-complete {
+  animation: cdh-progress-complete-glow 800ms var(--cdh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}
+
+@keyframes cdh-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.95);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.cdh-toast-enter {
+  animation: cdh-toast-in 260ms var(--cdh-ease-spring, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes cdh-chip-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.cdh-chip-enter {
+  animation: cdh-chip-in 180ms var(--cdh-ease-spring, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cdh-skeleton,
+  .cdh-number-pop,
+  .cdh-check-stroke,
+  .cdh-progress-complete,
+  .cdh-toast-enter,
+  .cdh-chip-enter {
+    animation: none !important;
+    filter: none !important;
+  }
+}
