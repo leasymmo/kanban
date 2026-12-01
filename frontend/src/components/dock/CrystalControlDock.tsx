@@ -7,7 +7,6 @@ import {
   Columns3,
   List,
   MessageCircleQuestion,
-  Mic,
   Plus,
   Scale,
   UserCheck,
@@ -82,8 +81,8 @@ function formatTimer(totalSec: number): string {
  * - Desktop (lg+) : ancrée à gauche (left-3), centrée verticalement, réduite à un cristal 48px au repos.
  *   Le survol ou focus clavier déploie les satellites contextuels de l'onglet actif ;
  *   un clic sur l'orbe WebGL (ou la touche M) lance la dictée vocale IA en étirant le cristal.
- * - Mobile (<lg) : ancrée en bas au centre, un premier tap ouvre l'orbite des commandes + bouton IA,
- *   un tap pendant l'ouverture (ou sur IA) déclenche la dictée vocale.
+ * - Mobile (<lg) : ancrée en bas au centre avec l'orbe IA à gauche (1 tap pour dicter)
+ *   et un déclencheur discret d'orbite à droite pour déployer les satellites contextuels.
  */
 export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   activeTab,
@@ -634,7 +633,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
               className={
                 isDesktop
                   ? 'flex flex-col items-center gap-1.5'
-                  : 'flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 px-0.5'
+                  : 'flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1.5 -my-1 px-1.5'
               }
             >
               {satellites.map((sat, idx) => (
@@ -685,30 +684,14 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
             </div>
 
             {!isDesktop && (
-              <div className="flex shrink-0 items-center gap-1 pl-0.5">
-                {canUseVoiceAssistant && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      onStartVoice();
-                    }}
-                    aria-label="Lancer la dictée vocale IA"
-                    className="cdh-dock-tactile inline-flex h-8 items-center gap-1 rounded-full bg-[var(--cdh-accent)] px-2.5 text-[11px] font-semibold text-white shadow-xs touch-manipulation"
-                  >
-                    <Mic className="h-3 w-3" strokeWidth={2.2} />
-                    <span>IA</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  aria-label="Replier le panneau"
-                  className="cdh-dock-tactile flex h-7 w-7 items-center justify-center rounded-full text-[var(--cdh-text-tertiary)] hover:bg-[var(--cdh-surface-control)] hover:text-[var(--cdh-text-primary)] touch-manipulation"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Replier le panneau"
+                className="cdh-dock-tactile flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--cdh-text-tertiary)] hover:bg-[var(--cdh-surface-control)] hover:text-[var(--cdh-text-primary)] touch-manipulation"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             )}
           </>
         )}
