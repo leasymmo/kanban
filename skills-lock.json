@@ -9,6 +9,13 @@
       "computedHash": "a7336b9eab7479fb012abc59030fcd9736a31fc6c7cffc0dd9f90b36e34861aa",
       "installMode": "copy"
     },
+    "create-sound": {
+      "source": "raphaelsalaja/web-kits",
+      "commit": "5dd320394b45196ecf05e573bfe58918e1e2d7b5",
+      "sourceType": "github",
+      "skillPath": "skills/create-sound/SKILL.md",
+      "computedHash": "125b36bc4839f0a0031bc9baa252ec2a1bbda3dbac297deebbc09bfb924876ff"
+    },
     "design-taste-frontend": {
       "source": "Leonxlnx/taste-skill",
       "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
@@ -111,6 +118,13 @@
       "computedHash": "c3c2c62eaaf4ddd64a323d1786ea5e798dd86dbf20664fa43eaa306c7c526a33",
       "installMode": "copy"
     },
+    "motion-sound-design": {
+      "source": "qiyascc/ai-skills",
+      "commit": "828c3760da3185e5d21b177af1df1dc9bf7b8a03",
+      "sourceType": "github",
+      "skillPath": "skills/motion-sound-design/SKILL.md",
+      "computedHash": "5685b2093a40952e408471411725118636ef403624530d5372e43f0581d04afb"
+    },
     "rare-ui": {
       "source": "fozagtx/rare-ui",
       "commit": "63473cbe3cc715714d07fbef1f461168c746b0e5",
@@ -143,12 +157,26 @@
       "computedHash": "fc27eb67e61b81307f314d531805a2fe2ba3116f9d0aa28fc036f9015676f8c1",
       "installMode": "copy"
     },
+    "ui-sound-design": {
+      "source": "dannyjpwilliams/ui-sound-design-skill",
+      "commit": "6cb4be41a19a5556ffd94f04e641e18b623ac483",
+      "sourceType": "github",
+      "skillPath": "skills/ui-sound-design/SKILL.md",
+      "computedHash": "1bfab6446d0d277aba585282fef697bc56d1ac08d257a427932fb17343b807fc"
+    },
     "ui-ux-pro-max": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
       "commit": "3442615dcc7dcb3f70a1c9f69d5c287f37db023e",
       "sourceType": "github",
       "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
       "computedHash": "5481f0c38e5591029134f06418ce04754d8ee3b67d40cc986c5609d3dad5b1b6"
+    },
+    "ux-sound-design": {
+      "source": "guia-matthieu/clawfu-skills",
+      "commit": "4108f5c010ccaa8b5707fa05ca1d888ae167e548",
+      "sourceType": "github",
+      "skillPath": "skills/audio/ux-sound-design/SKILL.md",
+      "computedHash": "3995df9b9992d1962ed97d171628b47b30bced2788a6572be19f352a548e6a86"
     },
     "web-design-guidelines": {
       "source": "vercel-labs/agent-skills",
