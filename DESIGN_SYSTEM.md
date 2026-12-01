@@ -148,3 +148,14 @@ Chaque composant implémente obligatoirement les 5 états : **`default`**, **`ho
   - `Modal` (connecté à `useModalDialog`)
   - `ProgressBar`
 - **Aperçu interactif complet** (Light / Dark + tous les composants et états) : voir le fichier HTML interactif généré dans l'espace de travail temporaire de cette session.
+
+---
+
+## 6. Barre de contrôle adaptative « Noyau Cristal »
+
+Le pilotage rapide et l'assistant vocal IA (`M`) sont unifiés dans **`CrystalControlDock`** ([CrystalControlDock.tsx](file:///Users/chris/Desktop/kanban/frontend/src/components/dock/CrystalControlDock.tsx)) :
+
+- **Au repos** : un unique cristal WebGL de `48×48px` (`FluidOrb` + anneau périmétrique de scroll/filtre), positionné à gauche sur Desktop (`left-3`, centré verticalement) et centré en bas sur Mobile (`safe-area-inset-bottom`).
+- **Orbite contextuelle** : au survol/focus Desktop ou au premier tap Mobile, la capsule s'étire via GSAP (`useLivingCapsule`) pour révéler 3 à 6 satellites adaptés à l'onglet (`Tâches`, `Questions`, `Vue Réunion` synchronisée par `CrystalDockContext`).
+- **Capsule vocale IA** : lors d'une dictée (`recording` / `analyzing`), les satellites se replient et la capsule s'étire pour afficher le `BorderBeam`, l'égaliseur, le minuteur `tabular-nums`, la transcription live et les boutons `Annuler` / `Analyser`.
+- **Règles d'évolution & contraintes techniques** : consulter obligatoirement [frontend/src/components/dock/README.md](file:///Users/chris/Desktop/kanban/frontend/src/components/dock/README.md) avant toute future modification de cette barre.

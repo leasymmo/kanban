@@ -9,7 +9,7 @@ import {
   TaskStatus,
   User,
 } from '../types';
-import { MeetingControlDock } from './MeetingControlDock';
+import { useCrystalDockMeetingSync } from './dock/CrystalDockContext';
 import { MeetingHeader, MeetingStepId } from './meeting/MeetingHeader';
 import { MeetingRetroStep } from './meeting/MeetingRetroStep';
 import { MeetingQuestionsStep } from './meeting/MeetingQuestionsStep';
@@ -389,6 +389,23 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
     onAddNewQuestion?.();
   }, [onAddNewQuestion]);
 
+  useCrystalDockMeetingSync(
+    sprint
+      ? {
+          users,
+          tasks,
+          questions,
+          meetingSummary,
+          meetingStep,
+          activeAnchor,
+          pendingUnassignedCount: meetingSummary.pending_unassigned_count,
+          showAddPendingTask: showFab,
+          onSelectParticipant: scrollToSection,
+          onAddPendingTask: handleAddPendingTask,
+        }
+      : null
+  );
+
   if (!sprint) {
     return (
       <div className="cdh-glass-column rounded-cdh-2xl p-10 text-center text-[var(--cdh-text-secondary)] text-sm">
@@ -434,7 +451,7 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
         onOpenCloseSprint={onOpenCloseSprintModal}
       />
 
-      <div className={hasDockOffset ? 'lg:pl-16 min-[1400px]:pl-0' : undefined}>
+      <div>
         {meetingStep === 'retro' && (
           <MeetingRetroStep
             users={users}
@@ -488,19 +505,6 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
           />
         )}
       </div>
-
-      <MeetingControlDock
-        users={users}
-        tasks={tasks}
-        questions={questions}
-        meetingSummary={meetingSummary}
-        meetingStep={meetingStep}
-        activeAnchor={activeAnchor}
-        pendingUnassignedCount={meetingSummary.pending_unassigned_count}
-        showAddPendingTask={showFab}
-        onSelectParticipant={scrollToSection}
-        onAddPendingTask={handleAddPendingTask}
-      />
 
       <MeetingShortcutsModal
         isOpen={isShortcutsModalOpen}

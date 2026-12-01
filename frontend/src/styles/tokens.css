@@ -85,6 +85,18 @@
   --cdh-shadow-glass: 0 8px 30px rgba(15, 23, 42, 0.05), inset 0 1px 0 var(--cdh-border-highlight);
   --cdh-shadow-overlay: 0 16px 48px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06), inset 0 1px 0 var(--cdh-border-highlight);
 
+  /* --- Noyau Cristal Dock --- */
+  --cdh-dock-bg: rgba(255, 255, 255, 0.89);
+  --cdh-dock-bg-elevated: rgba(255, 255, 255, 0.96);
+  --cdh-dock-border: rgba(255, 255, 255, 0.92);
+  --cdh-dock-shadow:
+    0 18px 44px -16px rgba(15, 23, 42, 0.18),
+    0 4px 12px -4px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+  --cdh-dock-primary-bg: #0F172A;
+  --cdh-dock-primary-ink: #FFFFFF;
+
   /* --- Rayons concentriques --- */
   --cdh-radius-xs: 6px;
   --cdh-radius-sm: 8px;
@@ -168,6 +180,18 @@
   --cdh-shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --cdh-shadow-glass: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 var(--cdh-border-highlight);
   --cdh-shadow-overlay: 0 20px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--cdh-border-highlight);
+
+  /* --- Noyau Cristal Dock --- */
+  --cdh-dock-bg: rgba(22, 29, 44, 0.88);
+  --cdh-dock-bg-elevated: rgba(24, 32, 49, 0.96);
+  --cdh-dock-border: rgba(255, 255, 255, 0.14);
+  --cdh-dock-shadow:
+    0 22px 50px -16px rgba(0, 0, 0, 0.58),
+    0 6px 16px -4px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  --cdh-dock-primary-bg: #F8FAFC;
+  --cdh-dock-primary-ink: #0F172A;
 }
 
 /* ==========================================================================

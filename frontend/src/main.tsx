@@ -5,6 +5,7 @@ import { App } from './App';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { ConfirmProvider } from './components/ui';
+import { CrystalDockProvider } from './components/dock/CrystalDockContext';
 import './index.css';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -93,7 +94,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <ThemeProvider>
       <ConfirmProvider>
         <ToastProvider>
-          <App />
+          <CrystalDockProvider>
+            <App />
+          </CrystalDockProvider>
         </ToastProvider>
       </ConfirmProvider>
     </ThemeProvider>

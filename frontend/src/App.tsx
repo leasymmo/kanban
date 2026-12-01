@@ -46,8 +46,9 @@ import { useCreatedBatchFocus, useCreatedBatchState } from './hooks/useCreatedBa
 import { installModalInputHorizontalSwipe } from './utils/mobileInputPan';
 import { Navbar } from './components/Navbar';
 import { TasksTab } from './components/TasksTab';
-import { VoiceAssistantDock } from './components/VoiceAssistantDock';
+import { CrystalControlDock } from './components/dock/CrystalControlDock';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
+import { useMediaQuery } from './hooks/useMediaQuery';
 import { RefreshCw, AlertCircle } from 'lucide-react';
 
 const LoginPage = React.lazy(() =>
@@ -791,6 +792,8 @@ export const App: React.FC = () => {
     [sprints, currentSprintId]
   );
 
+  const isDesktopDock = useMediaQuery('(min-width: 1024px)');
+
   const canUseVoiceAssistant =
     !!currentUser &&
     !!activeSprint &&
@@ -800,11 +803,20 @@ export const App: React.FC = () => {
     currentUser.role !== 'read' &&
     !(activeTab === 'meeting' && activeSprint.status === 'closed');
 
+  const canWriteActiveSprint =
+    !!currentUser &&
+    !!activeSprint &&
+    !isLoading &&
+    !apiError &&
+    !isReadOnly &&
+    currentUser.role !== 'read' &&
+    activeSprint.status !== 'closed';
+
   useEffect(() => {
     setHasBottomDock(
-      canUseVoiceAssistant || (!!currentUser && activeTab === 'meeting' && !!activeSprint)
+      !isDesktopDock && !!currentUser && !isLoading && !apiError && !!activeSprint
     );
-  }, [canUseVoiceAssistant, currentUser, activeTab, activeSprint, setHasBottomDock]);
+  }, [isDesktopDock, currentUser, isLoading, apiError, activeSprint, setHasBottomDock]);
 
   // Si une question est créée hors de l'onglet Questions (ex: Vue Réunion), scroller et jouer le halo
   useCreatedBatchFocus({
@@ -1075,11 +1087,11 @@ export const App: React.FC = () => {
       />
 
       <main
-        className={`flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 ${
+        className={`flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:pl-[4.75rem] lg:pr-8 min-[1440px]:px-8 ${
           isFixedViewportTab
             ? 'min-h-0 flex flex-col py-2.5 sm:py-3.5'
             : activeTab === 'questions' || activeTab === 'meeting'
-            ? 'py-2.5 sm:py-3.5'
+            ? 'py-2.5 sm:py-3.5 pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-6'
             : 'py-4 sm:py-6'
         }`}
       >
@@ -1357,19 +1369,65 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {canUseVoiceAssistant && (
-        <VoiceAssistantDock
+      {!isLoading && !apiError && activeSprint && (
+        <CrystalControlDock
+          activeTab={activeTab}
+          canWrite={canWriteActiveSprint}
+          taskViewMode={taskViewMode}
+          onChangeTaskViewMode={handleChangeViewMode}
+          onlyMyTasks={taskFilters.taskFilter === 'me'}
+          onToggleOnlyMyTasks={() =>
+            taskFilters.setTaskFilter(taskFilters.taskFilter === 'me' ? 'all' : 'me')
+          }
+          myTasksCount={
+            paginatedTasks.facets.assignee_counts?.by_user?.[String(currentUser.id)] ?? 0
+          }
+          onQuickAddTask={() => {
+            const currentFilter = taskFilters.taskFilter;
+            const assignedTo =
+              currentFilter === 'me'
+                ? currentUser.id
+                : typeof currentFilter === 'number' && allUsers.some((u) => u.id === currentFilter)
+                  ? currentFilter
+                  : currentUser.role === 'write'
+                    ? currentUser.id
+                    : null;
+            openCreateTaskModal({
+              status: 'todo',
+              propertyId: null,
+              assignedTo,
+              source: 'tasks',
+            });
+          }}
+          onlyUnansweredQuestions={paginatedQuestions.answeredByMe === false}
+          onToggleOnlyUnansweredQuestions={() =>
+            paginatedQuestions.setAnsweredByMe(
+              paginatedQuestions.answeredByMe === false ? null : false
+            )
+          }
+          questionsDecisionStatus={paginatedQuestions.decisionStatus}
+          onToggleQuestionsUndecided={() =>
+            paginatedQuestions.setDecisionStatus(
+              paginatedQuestions.decisionStatus === 'undecided' ? 'all' : 'undecided'
+            )
+          }
+          undecidedQuestionsCount={paginatedQuestions.facets?.summary?.undecided ?? 0}
+          onQuickAddQuestion={() => {
+            setVoiceQuestionDraft(null);
+            setEditingMeetingQuestion(null);
+            setIsQuestionModalOpen(true);
+          }}
+          canUseVoiceAssistant={canUseVoiceAssistant}
           voiceState={voiceAssistant.voiceState}
           elapsedSeconds={voiceAssistant.elapsedSeconds}
           liveTranscript={voiceAssistant.liveTranscript}
           captureMode={voiceAssistant.captureMode}
           aiAvailable={aiSimilarityAvailable}
-          contextTab={activeTab}
-          onStartFromButton={() => {
+          onStartVoice={() => {
             void voiceAssistant.startRecording('button');
           }}
-          onStopAndSend={voiceAssistant.stopRecordingAndSend}
-          onCancel={voiceAssistant.cancelAll}
+          onStopAndSendVoice={voiceAssistant.stopRecordingAndSend}
+          onCancelVoice={voiceAssistant.cancelAll}
         />
       )}
 

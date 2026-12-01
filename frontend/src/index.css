@@ -213,3 +213,125 @@
 .cdh-accordion-panel[data-open="true"] .cdh-accordion-content {
   transform: translateY(0);
 }
+
+/* ==========================================================================
+   Noyau Cristal — Barre de contrôle adaptative Liquid Glass & Motion
+   ========================================================================== */
+.cdh-crystal-dock {
+  background: var(--cdh-dock-bg);
+  border: 1px solid var(--cdh-dock-border);
+  box-shadow: var(--cdh-dock-shadow);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+
+.cdh-crystal-dock-elevated {
+  background: var(--cdh-dock-bg-elevated);
+  border: 1px solid var(--cdh-dock-border);
+  box-shadow: var(--cdh-dock-shadow);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+}
+
+.cdh-dock-primary {
+  background-color: var(--cdh-dock-primary-bg);
+  color: var(--cdh-dock-primary-ink);
+}
+.cdh-dock-primary:hover {
+  background-color: var(--cdh-accent);
+  color: #ffffff;
+}
+
+.cdh-dock-badge {
+  background-color: var(--cdh-dock-primary-bg);
+  color: var(--cdh-dock-primary-ink);
+}
+
+.cdh-dock-tactile {
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cdh-dock-tactile:active {
+  transform: scale(0.92);
+}
+
+@keyframes cdh-border-beam {
+  0% {
+    offset-distance: 0%;
+  }
+  100% {
+    offset-distance: 100%;
+  }
+}
+
+.cdh-border-beam-track {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  overflow: hidden;
+}
+
+.cdh-border-beam-runner {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  top: 0;
+  left: 0;
+  offset-path: rect(0 auto auto 0 round 26px);
+  offset-distance: 0%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--beam-from, #2563eb) 45%,
+    var(--beam-to, #0ea5e9) 85%,
+    transparent 100%
+  );
+  animation: cdh-border-beam var(--beam-dur, 2.2s) linear infinite;
+}
+
+@keyframes cdh-text-shimmer {
+  0% {
+    background-position: 140% 50%;
+  }
+  100% {
+    background-position: -40% 50%;
+  }
+}
+
+.cdh-ai-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--cdh-text-primary) 25%,
+    var(--cdh-accent) 50%,
+    var(--cdh-text-primary) 75%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cdh-text-shimmer 2.1s linear infinite;
+}
+
+@keyframes cdh-voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.cdh-voice-bar {
+  transform-origin: center;
+  animation: cdh-voice-bar 0.72s ease-in-out infinite;
+}
