@@ -71,7 +71,7 @@ export interface CrystalControlDockProps {
   onCancelVoice: () => void;
 }
 
-const MOBILE_HOLD_DURATION_MS = 600;
+const MOBILE_HOLD_DURATION_MS = 400;
 const MOBILE_HOLD_GRACE_MS = 95;
 const MOBILE_HOLD_CANCEL_DISTANCE_PX = 22;
 const MOBILE_SCRUB_HIT_PADDING_PX = 10;
@@ -88,7 +88,7 @@ function formatTimer(totalSec: number): string {
  *   Le survol ou focus clavier déploie les satellites contextuels de l'onglet actif ;
  *   un clic sur l'orbe WebGL (ou la touche M) lance la dictée vocale IA en étirant le cristal.
  * - Mobile (<lg) — Option A « Orbe ancrée » : une unique pilule centrée en bas.
- *   Un appui rapide démarre la dictée IA ; un maintien (>= 600 ms) déploie les satellites
+ *   Un appui rapide démarre la dictée IA ; un maintien (>= 400 ms) déploie les satellites
  *   juste au-dessus sans déplacer l'orbe, avec sélection au glisser-relâcher ou second tap.
  */
 export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
@@ -670,7 +670,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       : aiAvailable
         ? isDesktop
           ? 'Assistant vocal IA (maintenir M ou cliquer pour parler)'
-          : 'Assistant vocal IA (appuyer pour parler, maintenir 600 ms pour commandes)'
+          : 'Assistant vocal IA (appuyer pour parler, maintenir 400 ms pour commandes)'
         : 'Assistant vocal IA indisponible (clé Gemini non configurée)';
 
   const voiceStatusLabel =
@@ -918,7 +918,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   }
 
   // =========================================================================
-  // MOBILE (<lg) — Option A « Orbe ancrée » (600 ms + glisser-relâcher)
+  // MOBILE (<lg) — Option A « Orbe ancrée » (400 ms + glisser-relâcher)
   // =========================================================================
   return (
     <nav
