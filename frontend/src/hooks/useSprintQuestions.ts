@@ -153,6 +153,7 @@ export function useSprintQuestions({
             ...q,
             answers: [...(q.answers || []), res.answer],
           }));
+          store.refreshFacets?.();
         } else {
           await store.fallbackReload?.();
         }
@@ -209,6 +210,7 @@ export function useSprintQuestions({
             ...q,
             answers: (q.answers || []).filter((a) => a.id !== answerId),
           }));
+          store.refreshFacets?.();
         } else {
           await store.fallbackReload?.();
         }

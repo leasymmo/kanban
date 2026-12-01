@@ -131,6 +131,10 @@ export interface TaskFacets {
     unassigned: number;
     by_user: Record<string, number>;
   };
+  sprint_progress?: {
+    done: number;
+    total: number;
+  };
   total_matching: number;
 }
 
@@ -173,6 +177,10 @@ export interface QuestionFacets {
     total: number;
     decided: number;
     undecided: number;
+  };
+  answered_progress?: {
+    with_answers: number;
+    total: number;
   };
 }
 

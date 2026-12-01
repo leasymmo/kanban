@@ -20,6 +20,7 @@ import {
 const EMPTY_FACETS: QuestionFacets = {
   counts_by_user_id: {},
   summary: { total: 0, decided: 0, undecided: 0 },
+  answered_progress: { with_answers: 0, total: 0 },
 };
 
 const EMPTY_PAGINATION: PaginationMeta = {
@@ -196,6 +197,8 @@ export function usePaginatedQuestions({
 
   const criteriaRef = useRef(criteria);
   criteriaRef.current = criteria;
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
   const paginationRef = useRef(pagination);
   paginationRef.current = pagination;
   const onErrorRef = useRef(onError);
@@ -363,6 +366,17 @@ export function usePaginatedQuestions({
             ? mergeUniqueQuestions([created], prev)
             : mergeUniqueQuestions(prev, [created])
         );
+        const hasAnswersNow = (created.answers?.length ?? 0) > 0;
+        setFacets((prevFacets) => {
+          if (!prevFacets.answered_progress) return prevFacets;
+          return {
+            ...prevFacets,
+            answered_progress: {
+              with_answers: prevFacets.answered_progress.with_answers + (hasAnswersNow ? 1 : 0),
+              total: prevFacets.answered_progress.total + 1,
+            },
+          };
+        });
       }
       refreshFacetsSilently();
     },
@@ -371,6 +385,31 @@ export function usePaginatedQuestions({
 
   const patchQuestionInStore = useCallback(
     (questionId: number, updater: (q: Question) => Question) => {
+      const prevQ = questionsRef.current.find((q) => q.id === questionId);
+      if (prevQ) {
+        const nextQ = updater(prevQ);
+        const hadAnswers = (prevQ.answers?.length ?? 0) > 0;
+        const hasAnswersNow = (nextQ.answers?.length ?? 0) > 0;
+        if (hadAnswers !== hasAnswersNow) {
+          const delta = hasAnswersNow ? 1 : -1;
+          setFacets((prevFacets) => {
+            if (!prevFacets.answered_progress) return prevFacets;
+            return {
+              ...prevFacets,
+              answered_progress: {
+                ...prevFacets.answered_progress,
+                with_answers: Math.max(
+                  0,
+                  Math.min(
+                    prevFacets.answered_progress.total,
+                    prevFacets.answered_progress.with_answers + delta
+                  )
+                ),
+              },
+            };
+          });
+        }
+      }
       setQuestions((prev) => prev.map((q) => (q.id === questionId ? updater(q) : q)));
     },
     []
@@ -378,7 +417,21 @@ export function usePaginatedQuestions({
 
   const removeQuestionFromStore = useCallback(
     (questionId: number) => {
+      const removed = questionsRef.current.find((q) => q.id === questionId);
       setQuestions((prev) => prev.filter((q) => q.id !== questionId));
+      if (removed) {
+        const hadAnswers = (removed.answers?.length ?? 0) > 0;
+        setFacets((prevFacets) => {
+          if (!prevFacets.answered_progress) return prevFacets;
+          return {
+            ...prevFacets,
+            answered_progress: {
+              with_answers: Math.max(0, prevFacets.answered_progress.with_answers - (hadAnswers ? 1 : 0)),
+              total: Math.max(0, prevFacets.answered_progress.total - 1),
+            },
+          };
+        });
+      }
       refreshFacetsSilently();
     },
     [refreshFacetsSilently]

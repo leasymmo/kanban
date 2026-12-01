@@ -21,8 +21,23 @@ const EMPTY_FACETS: TaskFacets = {
   status_counts: { todo: 0, in_progress: 0, blocked: 0, done: 0, pending: 0 },
   property_counts: {},
   assignee_counts: { all: 0, unassigned: 0, by_user: {} },
+  sprint_progress: { done: 0, total: 0 },
   total_matching: 0,
 };
+
+function adjustSprintProgressOnStatusChange(
+  prevProgress: TaskFacets['sprint_progress'],
+  prevStatus: string,
+  nextStatus: TaskStatus
+): TaskFacets['sprint_progress'] {
+  if (!prevProgress || prevStatus === nextStatus) return prevProgress;
+  const deltaDone = (nextStatus === 'done' ? 1 : 0) - (prevStatus === 'done' ? 1 : 0);
+  if (deltaDone === 0) return prevProgress;
+  return {
+    ...prevProgress,
+    done: Math.max(0, Math.min(prevProgress.total, prevProgress.done + deltaDone)),
+  };
+}
 
 const EMPTY_LIST_PAGINATION: PaginationMeta = {
   limit: 30,
@@ -514,6 +529,11 @@ export function usePaginatedTasks({
                 [prevTask.status]: Math.max(0, (f.status_counts[prevTask.status] ?? 0) - 1),
                 [targetStatus]: (f.status_counts[targetStatus] ?? 0) + 1,
               },
+              sprint_progress: adjustSprintProgressOnStatusChange(
+                f.sprint_progress,
+                prevTask.status,
+                targetStatus
+              ),
             }));
           }
         }
@@ -667,6 +687,14 @@ export function usePaginatedTasks({
           ...prevFacets,
           status_counts: nextStatusCounts,
           property_counts: nextPropCounts,
+          sprint_progress:
+            targetStatus !== undefined
+              ? adjustSprintProgressOnStatusChange(
+                  prevFacets.sprint_progress,
+                  prevTask.status,
+                  targetStatus
+                )
+              : prevFacets.sprint_progress,
         };
       });
     },
@@ -705,6 +733,18 @@ export function usePaginatedTasks({
         }
         return changed ? next : prev;
       });
+      if (removed) {
+        setFacets((prevFacets) => {
+          if (!prevFacets.sprint_progress) return prevFacets;
+          return {
+            ...prevFacets,
+            sprint_progress: {
+              done: Math.max(0, prevFacets.sprint_progress.done - (removed.status === 'done' ? 1 : 0)),
+              total: Math.max(0, prevFacets.sprint_progress.total - 1),
+            },
+          };
+        });
+      }
       refreshFacetsSilently();
     },
     [findLoadedTask, refreshFacetsSilently]

@@ -59,6 +59,7 @@ class QuestionController {
                 'facets' => [
                     'counts_by_user_id' => [],
                     'summary' => ['total' => 0, 'decided' => 0, 'undecided' => 0],
+                    'answered_progress' => ['with_answers' => 0, 'total' => 0],
                 ],
             ], $empty);
         }

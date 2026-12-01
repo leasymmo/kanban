@@ -1069,6 +1069,25 @@ export const App: React.FC = () => {
 
   const isFixedViewportTab = activeTab === 'tasks' && !isLoading && !apiError;
 
+  const taskSprintProgress = paginatedTasks.facets.sprint_progress;
+  const tasksProgressRatio = taskSprintProgress
+    ? taskSprintProgress.total > 0
+      ? taskSprintProgress.done / taskSprintProgress.total
+      : 0
+    : paginatedTasks.facets.total_matching > 0
+      ? (paginatedTasks.facets.status_counts?.done ?? 0) / paginatedTasks.facets.total_matching
+      : 0;
+
+  const questionAnsweredProgress = paginatedQuestions.facets?.answered_progress;
+  const questionsProgressRatio = questionAnsweredProgress
+    ? questionAnsweredProgress.total > 0
+      ? questionAnsweredProgress.with_answers / questionAnsweredProgress.total
+      : 0
+    : paginatedQuestions.questions.length > 0
+      ? paginatedQuestions.questions.filter((q) => (q.answers?.length ?? 0) > 0).length /
+        paginatedQuestions.questions.length
+      : 0;
+
   return (
     <div className={`${isFixedViewportTab ? 'h-dvh overflow-hidden' : 'min-h-dvh'} text-[var(--cdh-text-primary)] flex flex-col`}>
       <Navbar
@@ -1382,6 +1401,7 @@ export const App: React.FC = () => {
           myTasksCount={
             paginatedTasks.facets.assignee_counts?.by_user?.[String(currentUser.id)] ?? 0
           }
+          tasksProgressRatio={tasksProgressRatio}
           onQuickAddTask={() => {
             const currentFilter = taskFilters.taskFilter;
             const assignedTo =
@@ -1412,6 +1432,7 @@ export const App: React.FC = () => {
             )
           }
           undecidedQuestionsCount={paginatedQuestions.facets?.summary?.undecided ?? 0}
+          questionsProgressRatio={questionsProgressRatio}
           onQuickAddQuestion={() => {
             setVoiceQuestionDraft(null);
             setEditingMeetingQuestion(null);

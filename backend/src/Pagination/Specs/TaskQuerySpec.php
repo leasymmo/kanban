@@ -500,8 +500,9 @@ final class TaskQuerySpec
     }
 
     /**
-     * Calcule en 2 agrégations SQL légères les compteurs réels par colonne (statut/logement)
-     * et par associé, indépendamment de la pagination active.
+     * Calcule en agrégations SQL légères les compteurs réels par colonne (statut/logement),
+     * par associé et l'avancement global du sprint pour le responsable sélectionné,
+     * indépendamment de la pagination active.
      *
      * @param array<string, mixed> $params
      * @param array<string, mixed> $currentUser
@@ -509,6 +510,7 @@ final class TaskQuerySpec
      *   status_counts: array<string, int>,
      *   property_counts: array<string, array{total: int, done: int}>,
      *   assignee_counts: array{all: int, unassigned: int, by_user: array<string, int>},
+     *   sprint_progress: array{done: int, total: int},
      *   total_matching: int
      * }
      */
@@ -594,6 +596,31 @@ final class TaskQuerySpec
             }
         }
 
+        // 3. Avancement du sprint (terminées / total) pour le responsable sélectionné,
+        // sans subir les filtres secondaires (recherche, statuts masqués, logements, etc.)
+        $progressKeys = ['scope', 'include_pending', 'assigned_only', 'assignee_id', 'assignee_ids', 'assigned_to', 'assignee'];
+        $progressParams = array_intersect_key($params, array_flip($progressKeys));
+        $progressFilter = self::buildFilter($db, $progressParams, $currentUser, $sprintId, $sprintNumber);
+        $progressDone = 0;
+        $progressTotal = 0;
+
+        if (!$progressFilter->isEmptyResult()) {
+            $sqlProgress = "
+                SELECT COUNT(*) AS total_cnt,
+                       SUM(CASE WHEN st.status = 'done' THEN 1 ELSE 0 END) AS done_cnt
+                FROM sprint_tasks st
+                WHERE {$progressFilter->getWhereSql()}
+            ";
+            $stmtProgress = $db->prepare($sqlProgress);
+            self::bindArray($stmtProgress, $progressFilter->getBindings());
+            $stmtProgress->execute();
+
+            if ($progressRow = $stmtProgress->fetch(PDO::FETCH_ASSOC)) {
+                $progressTotal = (int)$progressRow['total_cnt'];
+                $progressDone = (int)$progressRow['done_cnt'];
+            }
+        }
+
         return [
             'status_counts' => $statusCounts,
             'property_counts' => $propertyCounts,
@@ -601,6 +628,10 @@ final class TaskQuerySpec
                 'all' => $assigneeAll,
                 'unassigned' => $assigneeUnassigned,
                 'by_user' => $byUser,
+            ],
+            'sprint_progress' => [
+                'done' => $progressDone,
+                'total' => $progressTotal,
             ],
             'total_matching' => $totalMatching,
         ];

@@ -236,13 +236,14 @@ final class QuestionQuerySpec
     }
 
     /**
-     * Compteurs rapides par associé + totaux décidées / à trancher.
+     * Compteurs rapides par associé + totaux décidées / à trancher + progression des réponses proposées.
      *
      * @param array<string, mixed> $params
      * @param array<string, mixed> $currentUser
      * @return array{
      *   counts_by_user_id: array<string, int>,
-     *   summary: array{total: int, decided: int, undecided: int}
+     *   summary: array{total: int, decided: int, undecided: int},
+     *   answered_progress: array{with_answers: int, total: int}
      * }
      */
     public static function computeFacets(
@@ -283,12 +284,41 @@ final class QuestionQuerySpec
             }
         }
 
+        // Progression des réponses proposées pour l'associé sélectionné (indépendante de la recherche/décision)
+        $progressParams = array_intersect_key($params, array_flip(['user_id', 'user_ids']));
+        $progressFilter = self::buildFilter($progressParams, $currentUser, $sprintId, false);
+        $progressTotal = 0;
+        $withAnswersTotal = 0;
+
+        if (!$progressFilter->isEmptyResult()) {
+            $sqlProgress = "
+                SELECT COUNT(*) AS total_cnt,
+                       SUM(CASE WHEN EXISTS (SELECT 1 FROM question_answers qa_p WHERE qa_p.question_id = q.id) THEN 1 ELSE 0 END) AS with_answers_cnt
+                FROM questions q
+                WHERE {$progressFilter->getWhereSql()}
+            ";
+            $stmtProgress = $db->prepare($sqlProgress);
+            foreach ($progressFilter->getBindings() as $idx => $val) {
+                $stmtProgress->bindValue($idx + 1, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+            }
+            $stmtProgress->execute();
+
+            if ($progressRow = $stmtProgress->fetch(PDO::FETCH_ASSOC)) {
+                $progressTotal = (int)$progressRow['total_cnt'];
+                $withAnswersTotal = (int)$progressRow['with_answers_cnt'];
+            }
+        }
+
         return [
             'counts_by_user_id' => $countsByUser,
             'summary' => [
                 'total' => $total,
                 'decided' => $decided,
                 'undecided' => $undecided,
+            ],
+            'answered_progress' => [
+                'with_answers' => $withAnswersTotal,
+                'total' => $progressTotal,
             ],
         ];
     }

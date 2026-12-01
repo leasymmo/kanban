@@ -50,6 +50,7 @@ export interface CrystalControlDockProps {
   onToggleOnlyMyTasks: () => void;
   myTasksCount: number;
   onQuickAddTask: () => void;
+  tasksProgressRatio?: number;
   // Onglet Questions
   onlyUnansweredQuestions: boolean;
   onToggleOnlyUnansweredQuestions: () => void;
@@ -57,6 +58,7 @@ export interface CrystalControlDockProps {
   onToggleQuestionsUndecided: () => void;
   undecidedQuestionsCount: number;
   onQuickAddQuestion: () => void;
+  questionsProgressRatio?: number;
   // Assistant vocal IA intégré
   canUseVoiceAssistant: boolean;
   voiceState: VoiceAssistantState;
@@ -98,12 +100,14 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   onToggleOnlyMyTasks,
   myTasksCount,
   onQuickAddTask,
+  tasksProgressRatio = 0,
   onlyUnansweredQuestions,
   onToggleOnlyUnansweredQuestions,
   questionsDecisionStatus,
   onToggleQuestionsUndecided,
   undecidedQuestionsCount,
   onQuickAddQuestion,
+  questionsProgressRatio = 0,
   canUseVoiceAssistant,
   voiceState,
   elapsedSeconds,
@@ -642,14 +646,17 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
         ? '#d97706'
         : '#2563eb';
 
+  const clampProgress = (value: number) =>
+    Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+
   const progressDash = 132;
   const ringRatio = !isDesktop && isHolding
     ? Math.max(0.06, holdProgress)
     : activeTab === 'meeting'
-      ? scrollProgress
-      : onlyMyTasks || onlyUnansweredQuestions
-        ? 0.92
-        : 0.72;
+      ? clampProgress(scrollProgress)
+      : activeTab === 'questions'
+        ? clampProgress(questionsProgressRatio)
+        : clampProgress(tasksProgressRatio);
 
   const scrubLabel =
     !isDesktop && showSatellites && scrubTargetId
@@ -777,6 +784,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
                   : tabAccent
             }
             strokeWidth={!isDesktop && isHolding ? '3' : '2'}
+            strokeOpacity={ringRatio > 0 || (!isDesktop && isHolding) ? 1 : 0}
             strokeDasharray={progressDash}
             strokeDashoffset={progressDash * (1 - ringRatio)}
             strokeLinecap="round"

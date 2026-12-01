@@ -60,6 +60,7 @@ class TaskController {
                     'status_counts' => ['todo' => 0, 'in_progress' => 0, 'blocked' => 0, 'done' => 0, 'pending' => 0],
                     'property_counts' => [],
                     'assignee_counts' => ['all' => 0, 'unassigned' => 0, 'by_user' => []],
+                    'sprint_progress' => ['done' => 0, 'total' => 0],
                     'total_matching' => 0,
                 ],
             ], $empty);
