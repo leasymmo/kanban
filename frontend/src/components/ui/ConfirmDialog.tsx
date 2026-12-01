@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useRef, useState } from 
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { MODAL_BACKDROP_VIEWPORT_CLASS } from '../../utils/modalViewport';
+import { playSound } from '../../audio/soundSystem';
 import { Button } from './Button';
 
 export interface ConfirmOptions {
@@ -43,6 +44,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (resolverRef.current) {
       resolverRef.current(false);
     }
+    playSound('modalOpen');
     return new Promise<boolean>((resolve) => {
       resolverRef.current = resolve;
       setState({ ...options, isOpen: true });

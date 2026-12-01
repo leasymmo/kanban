@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ToastContainer, ToastItem, ToastType } from '../components/ToastContainer';
+import { playSound } from '../audio/soundSystem';
 
 interface ToastContextValue {
   showToast: (message: string, type?: ToastType) => void;
@@ -39,7 +40,13 @@ export const ToastProvider: React.FC<{
   }, []);
 
   const showSuccessToast = useCallback((msg: string) => showToast(msg, 'success'), [showToast]);
-  const showErrorToast = useCallback((msg: string) => showToast(msg, 'error'), [showToast]);
+  const showErrorToast = useCallback(
+    (msg: string) => {
+      playSound('error');
+      showToast(msg, 'error');
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     const timers = toastTimersRef.current;

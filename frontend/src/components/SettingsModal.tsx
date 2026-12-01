@@ -1,8 +1,14 @@
-import React, { useRef, useState } from 'react';
-import { AlertCircle, Check, ShieldCheck, Trash2, UserCheck, Eye, Shield } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Check, ShieldCheck, Trash2, UserCheck, Eye, Shield, Volume2, VolumeX } from 'lucide-react';
 import { User } from '../types';
 import { api } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
+import { getUserPreferences, saveUserPreferences } from '../utils/cookies';
+import {
+  DEFAULT_SOUND_ENABLED,
+  DEFAULT_SOUND_VOLUME,
+  soundSystem,
+} from '../audio/soundSystem';
 import { Avatar, AvatarCropper, AvatarCropperHandle, Badge, Button, Modal } from './ui';
 
 interface SettingsModalProps {
@@ -54,6 +60,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    const prefs = getUserPreferences(currentUser.id);
+    return prefs.soundEnabled ?? DEFAULT_SOUND_ENABLED;
+  });
+  const [soundVolume, setSoundVolume] = useState<number>(() => {
+    const prefs = getUserPreferences(currentUser.id);
+    return prefs.soundVolume ?? DEFAULT_SOUND_VOLUME;
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prefs = getUserPreferences(currentUser.id);
+    const nextEnabled = prefs.soundEnabled ?? DEFAULT_SOUND_ENABLED;
+    const nextVolume = prefs.soundVolume ?? DEFAULT_SOUND_VOLUME;
+    setSoundEnabled(nextEnabled);
+    setSoundVolume(nextVolume);
+    soundSystem.configure({ enabled: nextEnabled, volume: nextVolume });
+  }, [isOpen, currentUser.id]);
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    soundSystem.configure({ enabled: next, volume: soundVolume });
+    saveUserPreferences(currentUser.id, { soundEnabled: next });
+    if (next) {
+      soundSystem.playPreviewSample();
+    }
+  };
+
+  const handleVolumeChange = (nextPct: number) => {
+    const nextVol = Math.max(0.05, Math.min(0.6, (nextPct / 100) * 0.6));
+    setSoundVolume(nextVol);
+    soundSystem.configure({ enabled: soundEnabled, volume: nextVol });
+    saveUserPreferences(currentUser.id, { soundVolume: nextVol });
+  };
 
   const isBusy = isSaving || isDeleting;
 
@@ -161,6 +202,83 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Supprimer
             </Button>
           )}
+        </div>
+
+        {/* Préférences sonores (Sound System Soie & Eau Calme) */}
+        <div className="cdh-surface-card rounded-cdh-xl p-3.5 border border-[var(--cdh-border-hairline)] space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                  soundEnabled
+                    ? 'bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)]'
+                    : 'bg-[var(--cdh-surface-control)] text-[var(--cdh-text-tertiary)]'
+                }`}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-4 h-4" strokeWidth={2} />
+                ) : (
+                  <VolumeX className="w-4 h-4" strokeWidth={2} />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[var(--cdh-text-primary)] leading-tight">
+                  Sons de l&apos;interface
+                </p>
+                <p className="text-[11.5px] text-[var(--cdh-text-secondary)] leading-tight mt-0.5">
+                  Retours discrets « Soie &amp; Eau Calme » sur tâches, questions et navigation
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={soundEnabled}
+              aria-label={soundEnabled ? 'Couper les sons de l’interface' : 'Activer les sons de l’interface'}
+              onClick={handleToggleSound}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+                soundEnabled ? 'bg-[var(--cdh-success)]' : 'bg-[var(--cdh-border-subtle)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                  soundEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div
+            className={`flex items-center justify-between gap-3 pt-2 border-t border-[var(--cdh-border-hairline)] transition-opacity ${
+              soundEnabled ? 'opacity-100' : 'opacity-45 pointer-events-none'
+            }`}
+          >
+            <label
+              htmlFor="cdh-sound-volume"
+              className="text-[11.5px] font-medium text-[var(--cdh-text-secondary)] shrink-0"
+            >
+              Discrétion ({Math.round((soundVolume / 0.6) * 100)}%)
+            </label>
+            <input
+              id="cdh-sound-volume"
+              type="range"
+              min={10}
+              max={100}
+              step={2}
+              value={Math.round((soundVolume / 0.6) * 100)}
+              onChange={(e) => handleVolumeChange(Number(e.target.value))}
+              className="w-full max-w-[160px] accent-[var(--cdh-accent)] cursor-pointer"
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => soundSystem.playPreviewSample()}
+              disabled={!soundEnabled}
+            >
+              Tester
+            </Button>
+          </div>
         </div>
 
         {error && (

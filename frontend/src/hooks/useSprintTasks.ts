@@ -7,6 +7,7 @@ import {
   scheduleTaskMotionFeedback,
 } from '../utils/taskMotion';
 import { useConfirm } from '../components/ui';
+import { playSound, playTaskStatusSound } from '../audio/soundSystem';
 
 export interface TaskStoreAdapter {
   findTask: (taskId: number) => Task | undefined;
@@ -86,6 +87,7 @@ export function useSprintTasks({
 
         if (isUpdate) {
           const updatedTask: Task | undefined = res?.task || res?.data;
+          const prevBeforeSave = store.findTask(taskData.id);
           if (updatedTask && updatedTask.id) {
             const prev = store.findTask(updatedTask.id);
             if (
@@ -112,6 +114,13 @@ export function useSprintTasks({
           }
           store.refreshSummary?.();
 
+          const nextStatus = updatedTask?.status ?? taskData.status;
+          if (prevBeforeSave && nextStatus && prevBeforeSave.status !== nextStatus) {
+            playTaskStatusSound(nextStatus);
+          } else {
+            playSound('update');
+          }
+
           scheduleTaskMotionFeedback({
             taskId: taskData.id,
             tone: 'accent',
@@ -119,6 +128,7 @@ export function useSprintTasks({
             snapshot,
           });
         } else {
+          playSound('create');
           const createdTasks: Task[] = Array.isArray(res?.tasks) ? res.tasks : [];
           if (createdTasks.length > 0) {
             store.insertCreatedTasks(createdTasks);
@@ -285,6 +295,7 @@ export function useSprintTasks({
         : null;
 
       store.moveTask({ taskId, targetStatus: newStatus });
+      playTaskStatusSound(newStatus);
       scheduleTaskMotionFeedback({
         taskId,
         tone: 'accent',
@@ -320,6 +331,11 @@ export function useSprintTasks({
         targetStatus,
         orderedColumnIds: orderedColumnTaskIds,
       });
+      if (statusChanged) {
+        playTaskStatusSound(targetStatus);
+      } else {
+        playSound('kanban');
+      }
       scheduleTaskMotionFeedback({
         taskId,
         tone: 'accent',
@@ -371,6 +387,7 @@ export function useSprintTasks({
         },
         orderedColumnIds: orderedSectionTaskIds,
       });
+      playSound('kanban');
       scheduleTaskMotionFeedback({
         taskId,
         tone: 'accent',
@@ -418,6 +435,7 @@ export function useSprintTasks({
         assigned_to_color: targetUser?.avatar_color,
         assigned_to_avatar_url: targetUser?.avatar_url,
       }));
+      playSound('update');
       scheduleTaskMotionFeedback({
         taskId,
         tone: 'accent',
@@ -457,6 +475,7 @@ export function useSprintTasks({
       const prevTask = store.findTask(taskId);
       const snapshot = captureTaskSnapshot(taskId);
       store.patchTask(taskId, (t) => ({ ...t, ...patch }));
+      playSound('update');
       scheduleTaskMotionFeedback({
         taskId,
         tone: 'accent',
@@ -497,6 +516,7 @@ export function useSprintTasks({
       });
       if (!confirmed) return;
 
+      playSound('delete');
       const snapshot = captureTaskSnapshot(id);
       scheduleTaskMotionFeedback({
         taskId: id,
@@ -525,6 +545,12 @@ export function useSprintTasks({
       const parentTask = store.findTaskBySubtaskId(subtaskId);
       const previousSubtask = (parentTask?.subtasks || []).find((st) => st.id === subtaskId);
       const wasDone = !!previousSubtask?.is_done;
+
+      const subList = parentTask?.subtasks || [];
+      const prevDoneCount = subList.filter((st) => st.is_done).length;
+      const nextDoneCount = Math.max(0, prevDoneCount + (wasDone ? -1 : 1));
+      const subProgress = subList.length > 0 ? nextDoneCount / subList.length : 0.5;
+      playSound('subtask', { progress: subProgress, closing: wasDone });
 
       if (parentTask) {
         store.patchTask(parentTask.id, (t) => ({
@@ -582,6 +608,7 @@ export function useSprintTasks({
         } else {
           await store.fallbackReload?.();
         }
+        playSound('create');
         notifySuccess('Sous-étape ajoutée.');
       } catch (err: any) {
         notifyError(err, "Erreur lors de l'ajout de la sous-tâche.");
@@ -602,6 +629,7 @@ export function useSprintTasks({
           : null;
 
       store.patchTask(taskId, (t) => ({ ...t, is_starred: !t.is_starred }));
+      playSound('star', { closing: wasStarred });
       scheduleTaskMotionFeedback({
         taskId,
         tone: 'accent',

@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { Question, User } from '../types';
 import { api, isNetworkError } from '../api/client';
 import { useConfirm } from '../components/ui';
+import { playSound } from '../audio/soundSystem';
 
 export interface QuestionStoreAdapter {
   findQuestion: (questionId: number) => Question | undefined;
@@ -44,6 +45,7 @@ export function useSprintQuestions({
           await store.fallbackReload?.();
         }
         store.refreshSummary?.();
+        playSound('create');
         onSuccess('Question ajoutée avec succès.');
       } catch (err: any) {
         if (!isNetworkError(err)) {
@@ -104,6 +106,7 @@ export function useSprintQuestions({
           store.refreshFacets?.();
           store.refreshSummary?.();
         }
+        playSound('update');
         onSuccess('Question mise à jour.');
       } catch (err: any) {
         if (!isNetworkError(err)) {
@@ -129,6 +132,7 @@ export function useSprintQuestions({
       });
       if (!confirmed) return;
 
+      playSound('delete');
       store.removeQuestion(id);
       try {
         await api.deleteQuestion(id);
@@ -157,6 +161,7 @@ export function useSprintQuestions({
         } else {
           await store.fallbackReload?.();
         }
+        playSound('create');
         onSuccess('Proposition de réponse ajoutée.');
       } catch (e: any) {
         if (e?.status === 409) {
@@ -184,6 +189,7 @@ export function useSprintQuestions({
         } else {
           await store.fallbackReload?.();
         }
+        playSound('update');
         onSuccess('Proposition mise à jour.');
       } catch (e: any) {
         onError(e?.message || 'Erreur lors de la modification de la réponse.');
@@ -214,6 +220,7 @@ export function useSprintQuestions({
         } else {
           await store.fallbackReload?.();
         }
+        playSound('delete');
         onSuccess('Proposition supprimée.');
       } catch (e: any) {
         onError(e?.message || 'Erreur lors de la suppression.');
@@ -232,6 +239,7 @@ export function useSprintQuestions({
         }));
         store.refreshFacets?.();
         store.refreshSummary?.();
+        playSound(finalAnswer.trim() ? 'decide' : 'update');
         onSuccess(
           finalAnswer.trim()
             ? 'Réponse définitive enregistrée.'

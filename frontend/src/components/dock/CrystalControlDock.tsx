@@ -18,6 +18,7 @@ import { VoiceAssistantState, VoiceCaptureMode } from '../../hooks/useVoiceAssis
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { ensureWhiteTextContrast } from '../../utils/color';
 import { hasFinalDecision } from '../../utils/questions';
+import { playSound } from '../../audio/soundSystem';
 import { Avatar } from '../ui';
 import { useCrystalDockState } from './CrystalDockContext';
 import { FluidOrb } from './FluidOrb';
@@ -533,6 +534,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
 
       if (armed && !st.crossedTarget) {
         st.crossedTarget = true;
+        playSound('swipeArm');
         try {
           navigator.vibrate?.(8);
         } catch {
@@ -631,6 +633,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       const hit = hitTestSatellite(e.clientX, e.clientY);
       setScrubTargetId((prev) => {
         if (prev !== hit && hit) {
+          playSound('dockScrub');
           try {
             navigator.vibrate?.(6);
           } catch {
@@ -700,6 +703,8 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
             // vibrate optionnel
           }
           onChangeTabRef.current(targetTab.id);
+        } else if (Math.abs(dx) >= MOBILE_SWIPE_ENGAGE_PX) {
+          playSound('boundary');
         }
         return;
       }
@@ -748,6 +753,29 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       { scale: 1, opacity: 0.96, duration: 0.2, ease: 'back.out(1.6)', clearProps: 'transform,opacity' }
     );
   }, [isDesktop, isSwipeActive]);
+
+  // Feedback sonore discret à l'ouverture / repli de l'orbite et à la dictée IA
+  const wasSatellitesShownRef = useRef(showSatellites);
+  useEffect(() => {
+    if (wasSatellitesShownRef.current === showSatellites) return;
+    const prevShown = wasSatellitesShownRef.current;
+    wasSatellitesShownRef.current = showSatellites;
+    if (showSatellites) {
+      playSound('dockOpen');
+    } else if (prevShown && !isVoiceOpen && pressStateRef.current.mode !== 'swipe') {
+      playSound('dockClose');
+    }
+  }, [showSatellites, isVoiceOpen]);
+
+  const prevVoiceStateRef = useRef(voiceState);
+  useEffect(() => {
+    const prev = prevVoiceStateRef.current;
+    if (prev === voiceState) return;
+    prevVoiceStateRef.current = voiceState;
+    if (prev === 'idle' && voiceState === 'recording') {
+      playSound('voiceStart');
+    }
+  }, [voiceState]);
 
   const handleMobileOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (isDesktop || e.button !== 0 || isVoiceOpen) return;

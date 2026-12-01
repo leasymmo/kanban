@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { playSound } from '../../audio/soundSystem';
 import {
   MODAL_BACKDROP_VIEWPORT_CLASS,
   MODAL_SHEET_MAX_HEIGHT_CLASS,
@@ -49,7 +50,14 @@ export const Modal: React.FC<ModalProps> = ({
     canClose,
     initialFocusRef,
   });
+  const wasOpenRef = useRef(isOpen);
   const titleId = React.useId();
+
+  useEffect(() => {
+    if (wasOpenRef.current === isOpen) return;
+    wasOpenRef.current = isOpen;
+    playSound('modalOpen', { closing: !isOpen });
+  }, [isOpen]);
 
   if (!isOpen || typeof document === 'undefined') return null;
 

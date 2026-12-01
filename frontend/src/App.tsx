@@ -47,7 +47,13 @@ import { installModalInputHorizontalSwipe } from './utils/mobileInputPan';
 import { Navbar } from './components/Navbar';
 import { TasksTab } from './components/TasksTab';
 import { CrystalControlDock } from './components/dock/CrystalControlDock';
-import { usePrismTabStage } from './components/dock/dockMotion';
+import { DOCK_TAB_ORDER, usePrismTabStage } from './components/dock/dockMotion';
+import {
+  DEFAULT_SOUND_ENABLED,
+  DEFAULT_SOUND_VOLUME,
+  playSound,
+  soundSystem,
+} from './audio/soundSystem';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { RefreshCw, AlertCircle } from 'lucide-react';
@@ -588,6 +594,19 @@ export const App: React.FC = () => {
   }, [applyBootstrapPayload]);
 
   useEffect(() => {
+    soundSystem.installUnlockListener();
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const prefs = getUserPreferences(currentUser.id);
+    soundSystem.configure({
+      enabled: prefs.soundEnabled ?? DEFAULT_SOUND_ENABLED,
+      volume: prefs.soundVolume ?? DEFAULT_SOUND_VOLUME,
+    });
+  }, [currentUser]);
+
+  useEffect(() => {
     loadInitialData();
   }, [loadInitialData]);
 
@@ -617,6 +636,12 @@ export const App: React.FC = () => {
   const handleChangeTab = useCallback(
     (tab: 'tasks' | 'questions' | 'meeting') => {
       clearCrossTabTimer();
+      const prevTab = activeTabRef.current;
+      if (tab !== prevTab) {
+        const dir: 1 | -1 =
+          DOCK_TAB_ORDER.indexOf(tab) > DOCK_TAB_ORDER.indexOf(prevTab) ? 1 : -1;
+        playSound('tab', { dir });
+      }
       prepareTabChange(tab);
       setActiveTab(tab);
       if (currentUserRef.current) {
@@ -1004,6 +1029,7 @@ export const App: React.FC = () => {
 
   const handleVoiceDraftReady = useCallback(
     (res: VoiceDraftResponse) => {
+      playSound('voiceSuccess');
       if (res.target_type === 'pending_task') {
         clearCrossTabTimer();
         setEditingPendingTask(null);
@@ -1453,7 +1479,10 @@ export const App: React.FC = () => {
             void voiceAssistant.startRecording('button');
           }}
           onStopAndSendVoice={voiceAssistant.stopRecordingAndSend}
-          onCancelVoice={voiceAssistant.cancelAll}
+          onCancelVoice={() => {
+            playSound('voiceCancel');
+            voiceAssistant.cancelAll();
+          }}
         />
       )}
 

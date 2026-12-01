@@ -64,6 +64,8 @@ export interface UserUiPreferences {
   questionAnsweredByMe: boolean | null;
   questionSortBy: QuestionSortKey;
   questionSortDir: TaskListSortDir;
+  soundEnabled: boolean;
+  soundVolume: number;
 }
 
 const LAST_USER_ID_KEY = 'kanban_last_user_id';
@@ -294,6 +296,19 @@ function parsePreferencesRaw(raw: string | null): Partial<UserUiPreferences> {
       VALID_LIST_SORT_DIRS.has(parsed.questionSortDir as TaskListSortDir)
     ) {
       prefs.questionSortDir = parsed.questionSortDir as TaskListSortDir;
+    }
+
+    if (typeof parsed.soundEnabled === 'boolean') {
+      prefs.soundEnabled = parsed.soundEnabled;
+    }
+
+    if (
+      typeof parsed.soundVolume === 'number' &&
+      Number.isFinite(parsed.soundVolume) &&
+      parsed.soundVolume >= 0.05 &&
+      parsed.soundVolume <= 0.6
+    ) {
+      prefs.soundVolume = parsed.soundVolume;
     }
 
     return prefs;
