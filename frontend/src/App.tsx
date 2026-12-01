@@ -47,6 +47,7 @@ import { installModalInputHorizontalSwipe } from './utils/mobileInputPan';
 import { Navbar } from './components/Navbar';
 import { TasksTab } from './components/TasksTab';
 import { CrystalControlDock } from './components/dock/CrystalControlDock';
+import { usePrismTabStage } from './components/dock/dockMotion';
 import { useVoiceAssistant } from './hooks/useVoiceAssistant';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { RefreshCw, AlertCircle } from 'lucide-react';
@@ -110,6 +111,7 @@ export const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'tasks' | 'questions' | 'meeting'>('tasks');
+  const { stageRef: tabStageRef, prepareTabChange } = usePrismTabStage(activeTab);
   const [lastCreatedBatch, setLastCreatedBatch, consumeLastCreatedBatch] =
     useCreatedBatchState<CreatedTaskBatch>();
   const [lastCreatedQuestionBatch, setLastCreatedQuestionBatch, consumeLastCreatedQuestionBatch] =
@@ -615,12 +617,13 @@ export const App: React.FC = () => {
   const handleChangeTab = useCallback(
     (tab: 'tasks' | 'questions' | 'meeting') => {
       clearCrossTabTimer();
+      prepareTabChange(tab);
       setActiveTab(tab);
       if (currentUserRef.current) {
         saveUserPreferences(currentUserRef.current.id, { activeTab: tab });
       }
     },
-    [clearCrossTabTimer]
+    [clearCrossTabTimer, prepareTabChange]
   );
 
   // Bascule entre Tâches et Questions avant d'ouvrir la modale correspondante (sans jamais quitter la vue réunion)
@@ -1106,6 +1109,7 @@ export const App: React.FC = () => {
       />
 
       <main
+        ref={tabStageRef}
         className={`flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:pl-[4.75rem] lg:pr-8 min-[1440px]:px-8 ${
           isFixedViewportTab
             ? 'min-h-0 flex flex-col py-2.5 sm:py-3.5'
@@ -1391,6 +1395,7 @@ export const App: React.FC = () => {
       {!isLoading && !apiError && activeSprint && (
         <CrystalControlDock
           activeTab={activeTab}
+          onChangeTab={handleChangeTab}
           canWrite={canWriteActiveSprint}
           taskViewMode={taskViewMode}
           onChangeTaskViewMode={handleChangeViewMode}

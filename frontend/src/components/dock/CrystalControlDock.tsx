@@ -42,6 +42,7 @@ interface SatelliteAction {
 
 export interface CrystalControlDockProps {
   activeTab: 'tasks' | 'questions' | 'meeting';
+  onChangeTab?: (tab: 'tasks' | 'questions' | 'meeting') => void;
   canWrite: boolean;
   // Onglet Tâches
   taskViewMode: TaskViewMode;
@@ -74,7 +75,20 @@ export interface CrystalControlDockProps {
 const MOBILE_HOLD_DURATION_MS = 400;
 const MOBILE_HOLD_GRACE_MS = 95;
 const MOBILE_HOLD_CANCEL_DISTANCE_PX = 22;
+const MOBILE_SWIPE_ENGAGE_PX = 14;
+const MOBILE_SWIPE_COMMIT_PX = 24;
 const MOBILE_SCRUB_HIT_PADDING_PX = 10;
+
+const SWIPE_TABS: readonly {
+  id: 'tasks' | 'questions' | 'meeting';
+  short: string;
+  label: string;
+  color: string;
+}[] = [
+  { id: 'tasks', short: 'T', label: 'Tâches', color: '#2563eb' },
+  { id: 'questions', short: 'Q', label: 'Questions', color: '#d97706' },
+  { id: 'meeting', short: 'R', label: 'Réunion', color: '#0ea5e9' },
+];
 
 function formatTimer(totalSec: number): string {
   const mins = Math.floor(totalSec / 60);
@@ -93,6 +107,7 @@ function formatTimer(totalSec: number): string {
  */
 export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   activeTab,
+  onChangeTab,
   canWrite,
   taskViewMode,
   onChangeTaskViewMode,
@@ -124,9 +139,16 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const auraRef = useRef<HTMLDivElement>(null);
   const mobileTrayRef = useRef<HTMLDivElement>(null);
+  const wingLeftRef = useRef<HTMLDivElement>(null);
+  const wingRightRef = useRef<HTMLDivElement>(null);
+  const rimFlashRef = useRef<HTMLSpanElement>(null);
   const satRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const orbMagnetRef = useMagnetElement(0.28, 4.5, !isDesktop);
   const closeIntentTimer = useRef<number | null>(null);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const onChangeTabRef = useRef(onChangeTab);
+  onChangeTabRef.current = onChangeTab;
 
   const [open, setOpen] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -134,12 +156,23 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   const [holdProgress, setHoldProgress] = useState<number>(0);
   const [isHolding, setIsHolding] = useState<boolean>(false);
   const [scrubTargetId, setScrubTargetId] = useState<string | null>(null);
+  const [swipePreview, setSwipePreview] = useState<{
+    label: string;
+    color: string;
+    atBoundary: boolean;
+    armed: boolean;
+    leftLit: boolean;
+    rightLit: boolean;
+  } | null>(null);
 
   const pressStateRef = useRef<{
     active: boolean;
+    mode: 'pending' | 'swipe' | 'hold' | 'cancelled';
     pointerId: number | null;
     startX: number;
     startY: number;
+    lastDx: number;
+    crossedTarget: boolean;
     longTriggered: boolean;
     suppressClick: boolean;
     holdTimer: number | null;
@@ -147,9 +180,12 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     startTime: number;
   }>({
     active: false,
+    mode: 'cancelled',
     pointerId: null,
     startX: 0,
     startY: 0,
+    lastDx: 0,
+    crossedTarget: false,
     longTriggered: false,
     suppressClick: false,
     holdTimer: null,
@@ -478,25 +514,119 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     return null;
   };
 
-  // Suivi global du doigt pendant l'appui long et le glisser sur mobile
+  // Suivi global du doigt pendant le swipe d'onglet (< 400 ms), l'appui long et le glisser sur mobile
   useEffect(() => {
     if (isDesktop) return;
+
+    const reduceMotion = () =>
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    const updateSwipeVisuals = (dx: number) => {
+      const st = pressStateRef.current;
+      st.lastDx = dx;
+      const curIdx = SWIPE_TABS.findIndex((t) => t.id === activeTabRef.current);
+      const tabDir: 1 | -1 = dx < 0 ? 1 : -1;
+      const targetIdx = curIdx + tabDir;
+      const atBoundary = targetIdx < 0 || targetIdx >= SWIPE_TABS.length;
+      const targetTab = atBoundary ? SWIPE_TABS[curIdx] : SWIPE_TABS[targetIdx];
+      const armed = !atBoundary && Math.abs(dx) >= MOBILE_SWIPE_COMMIT_PX;
+
+      if (armed && !st.crossedTarget) {
+        st.crossedTarget = true;
+        try {
+          navigator.vibrate?.(8);
+        } catch {
+          // vibrate optionnel
+        }
+      } else if (!armed) {
+        st.crossedTarget = false;
+      }
+
+      if (!reduceMotion() && orbMagnetRef.current) {
+        const clampedDx = atBoundary
+          ? Math.max(-16, Math.min(16, dx * 0.22))
+          : Math.max(-28, Math.min(28, dx * 0.36));
+        gsap.set(orbMagnetRef.current, {
+          x: clampedDx,
+          rotate: clampedDx * 1.15,
+          scale: 0.94,
+        });
+      }
+
+      const nextPreview = {
+        label: atBoundary
+          ? curIdx === 0
+            ? 'Début (Tâches)'
+            : 'Fin (Réunion)'
+          : targetTab.label,
+        color: atBoundary ? '#94a3b8' : targetTab.color,
+        atBoundary,
+        armed,
+        leftLit: armed && tabDir === -1,
+        rightLit: armed && tabDir === 1,
+      };
+      setSwipePreview((prev) =>
+        prev &&
+        prev.label === nextPreview.label &&
+        prev.color === nextPreview.color &&
+        prev.armed === nextPreview.armed &&
+        prev.leftLit === nextPreview.leftLit &&
+        prev.rightLit === nextPreview.rightLit
+          ? prev
+          : nextPreview
+      );
+    };
 
     const handleGlobalMove = (e: PointerEvent) => {
       const st = pressStateRef.current;
       if (!st.active || (st.pointerId !== null && e.pointerId !== st.pointerId)) return;
 
-      if (!st.longTriggered) {
-        const moved = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
+      const dx = e.clientX - st.startX;
+      const dy = e.clientY - st.startY;
+
+      if (st.mode === 'pending') {
+        const elapsed = performance.now() - st.startTime;
+        if (
+          elapsed < MOBILE_HOLD_DURATION_MS &&
+          Math.abs(dx) >= MOBILE_SWIPE_ENGAGE_PX &&
+          Math.abs(dx) > Math.abs(dy) * 1.1 &&
+          onChangeTabRef.current
+        ) {
+          if (st.holdTimer !== null) {
+            window.clearTimeout(st.holdTimer);
+            st.holdTimer = null;
+          }
+          cancelAnimationFrame(st.rafId);
+          st.mode = 'swipe';
+          st.suppressClick = true;
+          setIsHolding(false);
+          setHoldProgress(0);
+          setOpen(false);
+          updateSwipeVisuals(dx);
+          return;
+        }
+
+        const moved = Math.hypot(dx, dy);
         if (moved > MOBILE_HOLD_CANCEL_DISTANCE_PX) {
-          if (st.holdTimer !== null) window.clearTimeout(st.holdTimer);
+          if (st.holdTimer !== null) {
+            window.clearTimeout(st.holdTimer);
+            st.holdTimer = null;
+          }
           cancelAnimationFrame(st.rafId);
           st.active = false;
+          st.mode = 'cancelled';
           setIsHolding(false);
           setHoldProgress(0);
         }
         return;
       }
+
+      if (st.mode === 'swipe') {
+        updateSwipeVisuals(dx);
+        return;
+      }
+
+      if (st.mode !== 'hold') return;
 
       const hit = hitTestSatellite(e.clientX, e.clientY);
       setScrubTargetId((prev) => {
@@ -515,15 +645,66 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       const st = pressStateRef.current;
       if (!st.active || (st.pointerId !== null && e.pointerId !== st.pointerId)) return;
 
-      if (st.holdTimer !== null) window.clearTimeout(st.holdTimer);
+      if (st.holdTimer !== null) {
+        window.clearTimeout(st.holdTimer);
+        st.holdTimer = null;
+      }
       cancelAnimationFrame(st.rafId);
-      const wasLong = st.longTriggered;
+      const prevMode = st.mode;
+      const dx = e.clientX - st.startX;
       st.active = false;
+      st.mode = 'cancelled';
       st.pointerId = null;
       setIsHolding(false);
       setHoldProgress(0);
 
-      if (wasLong) {
+      if (prevMode === 'swipe') {
+        st.suppressClick = true;
+        window.setTimeout(() => {
+          st.suppressClick = false;
+        }, 120);
+        setSwipePreview(null);
+
+        const curIdx = SWIPE_TABS.findIndex((t) => t.id === activeTabRef.current);
+        const tabDir: 1 | -1 = dx < 0 ? 1 : -1;
+        const targetIdx = curIdx + tabDir;
+        const canCommit =
+          targetIdx >= 0 &&
+          targetIdx < SWIPE_TABS.length &&
+          Math.abs(dx) >= MOBILE_SWIPE_COMMIT_PX;
+
+        if (!reduceMotion() && orbMagnetRef.current) {
+          gsap.to(orbMagnetRef.current, {
+            x: 0,
+            rotate: 0,
+            scale: 1,
+            duration: 0.36,
+            ease: 'back.out(1.6)',
+            clearProps: 'transform',
+          });
+        }
+
+        if (canCommit && onChangeTabRef.current) {
+          const targetTab = SWIPE_TABS[targetIdx];
+          if (!reduceMotion() && rimFlashRef.current) {
+            rimFlashRef.current.style.borderColor = targetTab.color;
+            gsap.fromTo(
+              rimFlashRef.current,
+              { scale: 0.88, opacity: 0.95 },
+              { scale: 1.75, opacity: 0, duration: 0.42, ease: 'power2.out' }
+            );
+          }
+          try {
+            navigator.vibrate?.(12);
+          } catch {
+            // vibrate optionnel
+          }
+          onChangeTabRef.current(targetTab.id);
+        }
+        return;
+      }
+
+      if (prevMode === 'hold') {
         st.suppressClick = true;
         window.setTimeout(() => {
           st.suppressClick = false;
@@ -550,27 +731,49 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       window.removeEventListener('pointerup', handleGlobalUp);
       window.removeEventListener('pointercancel', handleGlobalUp);
     };
-  }, [isDesktop]);
+  }, [isDesktop, orbMagnetRef]);
+
+  // Animation d'éclosion GSAP des ailettes latérales Option 3 lors du swipe mobile
+  const isSwipeActive = Boolean(swipePreview);
+  useEffect(() => {
+    if (isDesktop || !isSwipeActive) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const wings = [wingLeftRef.current, wingRightRef.current].filter(
+      (el): el is HTMLDivElement => Boolean(el)
+    );
+    if (!wings.length) return;
+    gsap.fromTo(
+      wings,
+      { scale: 0.55, opacity: 0 },
+      { scale: 1, opacity: 0.96, duration: 0.2, ease: 'back.out(1.6)', clearProps: 'transform,opacity' }
+    );
+  }, [isDesktop, isSwipeActive]);
 
   const handleMobileOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (isDesktop || e.button !== 0 || isVoiceOpen || satellites.length === 0) return;
+    if (isDesktop || e.button !== 0 || isVoiceOpen) return;
+    if (satellites.length === 0 && !onChangeTabRef.current) return;
 
     const st = pressStateRef.current;
     if (st.holdTimer !== null) window.clearTimeout(st.holdTimer);
     cancelAnimationFrame(st.rafId);
 
     st.active = true;
+    st.mode = 'pending';
     st.pointerId = e.pointerId;
     st.startX = e.clientX;
     st.startY = e.clientY;
+    st.lastDx = 0;
+    st.crossedTarget = false;
     st.longTriggered = false;
     st.startTime = performance.now();
+
+    if (satellites.length === 0) return;
 
     setIsHolding(true);
     setHoldProgress(0);
 
     const tick = (now: number) => {
-      if (!pressStateRef.current.active || pressStateRef.current.longTriggered) return;
+      if (!pressStateRef.current.active || pressStateRef.current.mode !== 'pending') return;
       const elapsed = now - pressStateRef.current.startTime;
       if (elapsed > MOBILE_HOLD_GRACE_MS) {
         const ratio = Math.min(
@@ -585,7 +788,8 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     st.rafId = requestAnimationFrame(tick);
 
     st.holdTimer = window.setTimeout(() => {
-      if (!pressStateRef.current.active) return;
+      if (!pressStateRef.current.active || pressStateRef.current.mode !== 'pending') return;
+      pressStateRef.current.mode = 'hold';
       pressStateRef.current.longTriggered = true;
       setHoldProgress(1);
       setOpen(true);
@@ -664,13 +868,15 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       : null;
 
   const orbAriaLabel = !canUseVoiceAssistant
-    ? 'Panneau de contrôle contextuel'
+    ? isDesktop
+      ? 'Panneau de contrôle contextuel'
+      : 'Panneau contextuel (glisser gauche ou droite pour changer d’onglet)'
     : voiceState === 'recording'
       ? 'Arrêter et analyser la dictée'
       : aiAvailable
         ? isDesktop
           ? 'Assistant vocal IA (maintenir M ou cliquer pour parler)'
-          : 'Assistant vocal IA (appuyer pour parler, maintenir 400 ms pour commandes)'
+          : 'Assistant vocal IA (appuyer pour parler, glisser pour changer d’onglet, maintenir 400 ms pour commandes)'
         : 'Assistant vocal IA indisponible (clé Gemini non configurée)';
 
   const voiceStatusLabel =
@@ -688,8 +894,8 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
             ? 'Préparation tâche en attente…'
             : 'Structuration & pré-remplissage…';
 
-  // Ne pas afficher le dock s'il n'y a ni voix IA ni aucun satellite contextuel
-  if (!canUseVoiceAssistant && satellites.length === 0 && !isVoiceOpen) {
+  // Ne pas afficher le dock s'il n'y a ni voix IA, ni satellite contextuel, ni navigation mobile
+  if (!canUseVoiceAssistant && satellites.length === 0 && !isVoiceOpen && (isDesktop || !onChangeTab)) {
     return null;
   }
 
@@ -796,6 +1002,12 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
           voiceState={voiceState}
           activeTabColor={tabAccent}
           disabled={!canUseVoiceAssistant}
+        />
+        <span
+          ref={rimFlashRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-1 rounded-full border-2 opacity-0"
+          style={{ borderColor: tabAccent }}
         />
       </button>
 
@@ -918,8 +1130,12 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   }
 
   // =========================================================================
-  // MOBILE (<lg) — Option A « Orbe ancrée » (400 ms + glisser-relâcher)
+  // MOBILE (<lg) — Option A « Orbe ancrée » (400 ms) + Swipe onglets Option 3
   // =========================================================================
+  const currentTabIdx = SWIPE_TABS.findIndex((t) => t.id === activeTab);
+  const prevSwipeTab = currentTabIdx > 0 ? SWIPE_TABS[currentTabIdx - 1] : null;
+  const nextSwipeTab = currentTabIdx < SWIPE_TABS.length - 1 ? SWIPE_TABS[currentTabIdx + 1] : null;
+
   return (
     <nav
       ref={rootRef}
@@ -927,11 +1143,25 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       style={{ WebkitTouchCallout: 'none' }}
       className="pointer-events-none fixed inset-x-0 bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-40 flex flex-col items-center gap-2 px-3 select-none"
     >
-      {/* Étiquette flottante au-dessus du pouce pendant le glisser-sélectionner */}
-      {scrubLabel && (
-        <div className="cdh-crystal-dock-elevated pointer-events-none rounded-full px-3 py-1 text-[11.5px] font-semibold text-[var(--cdh-text-primary)] shadow-md">
-          <BlurredTextSwap text={scrubLabel} />
+      {/* Étiquette flottante au-dessus du pouce pendant le swipe d'onglet ou le glisser-sélectionner */}
+      {swipePreview ? (
+        <div
+          aria-live="polite"
+          className="cdh-crystal-dock-elevated pointer-events-none flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold text-[var(--cdh-text-primary)] shadow-md"
+        >
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full transition-colors duration-150"
+            style={{ backgroundColor: swipePreview.color }}
+          />
+          <BlurredTextSwap text={swipePreview.label} />
         </div>
+      ) : (
+        scrubLabel && (
+          <div className="cdh-crystal-dock-elevated pointer-events-none rounded-full px-3 py-1 text-[11.5px] font-semibold text-[var(--cdh-text-primary)] shadow-md">
+            <BlurredTextSwap text={scrubLabel} />
+          </div>
+        )
       )}
 
       {/* Orbite des satellites juste au-dessus de l'orbe fixe */}
@@ -953,21 +1183,63 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
         </div>
       )}
 
-      {/* Pilule principale ancrée en bas au centre */}
-      <div
-        ref={auraRef}
-        className={`cdh-crystal-dock pointer-events-auto relative flex items-center gap-2 rounded-[28px] p-1.5 ${
-          isVoiceOpen ? 'w-full max-w-[356px] px-2.5' : ''
-        }`}
-      >
-        <DockBorderBeam
-          active={isVoiceOpen}
-          colorFrom={voiceState === 'recording' ? '#ef4444' : '#0ea5e9'}
-          colorTo={voiceState === 'recording' ? '#f59e0b' : '#2563eb'}
-        />
+      {/* Pilule principale ancrée en bas au centre + ailettes latérales Option 3 */}
+      <div className="relative flex items-center justify-center">
+        {swipePreview && prevSwipeTab && (
+          <div
+            ref={wingLeftRef}
+            aria-hidden="true"
+            className="cdh-crystal-dock-elevated pointer-events-none absolute -left-11 flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-extrabold transition-[background-color,color,transform,border-color] duration-150"
+            style={
+              swipePreview.leftLit
+                ? {
+                    backgroundColor: prevSwipeTab.color,
+                    borderColor: 'transparent',
+                    color: '#ffffff',
+                    transform: 'scale(1.14)',
+                  }
+                : { color: 'var(--cdh-text-secondary)', transform: 'scale(0.92)' }
+            }
+          >
+            {prevSwipeTab.short}
+          </div>
+        )}
 
-        {renderOrbButton()}
-        {isVoiceOpen && renderVoiceStatusBody()}
+        <div
+          ref={auraRef}
+          className={`cdh-crystal-dock pointer-events-auto relative flex items-center gap-2 rounded-[28px] p-1.5 ${
+            isVoiceOpen ? 'w-full max-w-[356px] px-2.5' : ''
+          }`}
+        >
+          <DockBorderBeam
+            active={isVoiceOpen}
+            colorFrom={voiceState === 'recording' ? '#ef4444' : '#0ea5e9'}
+            colorTo={voiceState === 'recording' ? '#f59e0b' : '#2563eb'}
+          />
+
+          {renderOrbButton()}
+          {isVoiceOpen && renderVoiceStatusBody()}
+        </div>
+
+        {swipePreview && nextSwipeTab && (
+          <div
+            ref={wingRightRef}
+            aria-hidden="true"
+            className="cdh-crystal-dock-elevated pointer-events-none absolute -right-11 flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-extrabold transition-[background-color,color,transform,border-color] duration-150"
+            style={
+              swipePreview.rightLit
+                ? {
+                    backgroundColor: nextSwipeTab.color,
+                    borderColor: 'transparent',
+                    color: '#ffffff',
+                    transform: 'scale(1.14)',
+                  }
+                : { color: 'var(--cdh-text-secondary)', transform: 'scale(0.92)' }
+            }
+          >
+            {nextSwipeTab.short}
+          </div>
+        )}
       </div>
     </nav>
   );

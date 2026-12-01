@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 
@@ -194,4 +194,178 @@ export function useLivingCapsule(
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, isDesktop]);
+}
+
+export type DockTabKey = 'tasks' | 'questions' | 'meeting';
+export const DOCK_TAB_ORDER: readonly DockTabKey[] = ['tasks', 'questions', 'meeting'];
+
+function resolvePageBackdropColor(): string {
+  const bodyBg = window.getComputedStyle(document.body).backgroundColor;
+  if (bodyBg && bodyBg !== 'rgba(0, 0, 0, 0)' && bodyBg !== 'transparent') {
+    return bodyBg;
+  }
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? '#0f172a' : '#f8fafc';
+}
+
+function syncScrollOffsets(source: HTMLElement, clone: HTMLElement): void {
+  const srcNodes = source.querySelectorAll<HTMLElement>('*');
+  const dstNodes = clone.querySelectorAll<HTMLElement>('*');
+  const len = Math.min(srcNodes.length, dstNodes.length);
+  for (let i = 0; i < len; i++) {
+    const s = srcNodes[i];
+    const d = dstNodes[i];
+    if (s.scrollTop > 0) d.scrollTop = s.scrollTop;
+    if (s.scrollLeft > 0) d.scrollLeft = s.scrollLeft;
+  }
+}
+
+/**
+ * Option 3 · Transition Prisme 3D sur mobile (< 1024px) lors du changement d'onglet :
+ * l'écran sortant recule en profondeur (rotateY ±6.5°, scale 0.90) dans un calque éphémère
+ * pendant que la nouvelle vue entre au premier plan (340 ms), puis nettoie toute transformation.
+ */
+export function usePrismTabStage(activeTab: DockTabKey) {
+  const stageRef = useRef<HTMLElement>(null);
+  const activeTabRef = useRef<DockTabKey>(activeTab);
+  activeTabRef.current = activeTab;
+  const pendingRef = useRef<{ dir: 1 | -1; bgColor: string } | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const prepareTabChange = useCallback((nextTab: DockTabKey) => {
+    const currentTab = activeTabRef.current;
+    if (nextTab === currentTab) return;
+    if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    const stageEl = stageRef.current;
+    if (!stageEl) return;
+
+    cleanupRef.current?.();
+
+    const dir: 1 | -1 =
+      DOCK_TAB_ORDER.indexOf(nextTab) > DOCK_TAB_ORDER.indexOf(currentTab) ? 1 : -1;
+    const rect = stageEl.getBoundingClientRect();
+    const headerEl = document.querySelector('header');
+    const headerBottom = headerEl ? Math.max(0, headerEl.getBoundingClientRect().bottom) : 0;
+    const bgColor = resolvePageBackdropColor();
+
+    const ghostWrap = document.createElement('div');
+    ghostWrap.setAttribute('aria-hidden', 'true');
+    Object.assign(ghostWrap.style, {
+      position: 'fixed',
+      left: '0px',
+      right: '0px',
+      top: `${headerBottom}px`,
+      bottom: '0px',
+      overflow: 'hidden',
+      pointerEvents: 'none',
+      zIndex: '25',
+      perspective: '950px',
+    });
+
+    const clone = stageEl.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    Object.assign(clone.style, {
+      width: `${rect.width}px`,
+      minHeight: `${rect.height}px`,
+      margin: `${rect.top - headerBottom}px auto 0`,
+      backgroundColor: bgColor,
+      transformOrigin: 'center center',
+      willChange: 'transform, opacity',
+    });
+
+    ghostWrap.appendChild(clone);
+    document.body.appendChild(ghostWrap);
+    syncScrollOffsets(stageEl, clone);
+
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+
+    const outTween = gsap.to(clone, {
+      x: dir * -110,
+      rotateY: dir * 6.5,
+      scale: 0.9,
+      opacity: 0.22,
+      duration: 0.32,
+      ease: 'power2.out',
+    });
+
+    const cleanup = () => {
+      outTween.kill();
+      gsap.killTweensOf(stageEl);
+      gsap.set(stageEl, {
+        clearProps:
+          'transform,opacity,boxShadow,transformPerspective,backgroundColor,willChange,position,zIndex',
+      });
+      ghostWrap.remove();
+      if (cleanupRef.current === cleanup) {
+        cleanupRef.current = null;
+      }
+    };
+
+    cleanupRef.current = cleanup;
+    pendingRef.current = { dir, bgColor };
+  }, []);
+
+  useLayoutEffect(() => {
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (!pending) return;
+
+    const stageEl = stageRef.current;
+    if (!stageEl) {
+      cleanupRef.current?.();
+      return;
+    }
+
+    const { dir, bgColor } = pending;
+    const travelX = Math.min(window.innerWidth * 0.88, 380);
+    const shadow =
+      dir > 0
+        ? '-18px 0 36px rgba(15, 23, 42, 0.16)'
+        : '18px 0 36px rgba(15, 23, 42, 0.16)';
+
+    const inTween = gsap.fromTo(
+      stageEl,
+      {
+        position: 'relative',
+        zIndex: 28,
+        x: dir * travelX,
+        rotateY: dir * -4,
+        scale: 0.985,
+        opacity: 0.94,
+        transformPerspective: 950,
+        backgroundColor: bgColor,
+        boxShadow: shadow,
+        willChange: 'transform, opacity',
+      },
+      {
+        x: 0,
+        rotateY: 0,
+        scale: 1,
+        opacity: 1,
+        boxShadow: '0 0 0 rgba(0, 0, 0, 0)',
+        duration: 0.34,
+        ease: 'power3.out',
+        clearProps:
+          'transform,opacity,boxShadow,transformPerspective,backgroundColor,willChange,position,zIndex',
+        onComplete: () => {
+          cleanupRef.current?.();
+        },
+      }
+    );
+
+    return () => {
+      inTween.kill();
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+    };
+  }, []);
+
+  return { stageRef, prepareTabChange };
 }
