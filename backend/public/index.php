@@ -98,6 +98,8 @@ $router->add('PUT', '/api/tasks/{id}', [TaskController::class, 'update']);
 $router->add('PATCH', '/api/tasks/{id}', [TaskController::class, 'update']);
 $router->add('PATCH', '/api/tasks/{id}/status', [TaskController::class, 'updateStatus']);
 $router->add('PATCH', '/api/tasks/{id}/star', [TaskController::class, 'toggleStar']);
+$router->add('POST', '/api/tasks/{id}/restore', [TaskController::class, 'restore']);
+$router->add('POST', '/api/tasks/{id}/requeue', [TaskController::class, 'requeueDeleted']);
 $router->add('DELETE', '/api/tasks/{id}', [TaskController::class, 'delete']);
 
 // --- Sous-tâches ---

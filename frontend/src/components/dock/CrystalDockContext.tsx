@@ -7,10 +7,11 @@ export interface MeetingDockBridgeState {
   questions: Question[];
   meetingSummary?: SprintMeetingSummary;
   meetingStep: 'retro' | 'questions' | 'unassigned';
-  activeAnchor: number | 'pool' | null;
+  activeAnchor: number | 'pool' | 'trash' | null;
   pendingUnassignedCount: number;
+  softDeletedCount?: number;
   showAddPendingTask: boolean;
-  onSelectParticipant: (elementId: string, anchorKey: number | 'pool') => void;
+  onSelectParticipant: (elementId: string, anchorKey: number | 'pool' | 'trash') => void;
   onAddPendingTask: () => void;
 }
 
@@ -65,6 +66,7 @@ export function useCrystalDockMeetingSync(state: MeetingDockBridgeState | null):
     state?.meetingStep,
     state?.activeAnchor,
     state?.pendingUnassignedCount,
+    state?.softDeletedCount,
     state?.showAddPendingTask,
     state?.onSelectParticipant,
     state?.onAddPendingTask,

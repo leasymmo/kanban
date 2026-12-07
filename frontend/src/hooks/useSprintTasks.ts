@@ -23,6 +23,8 @@ export interface TaskStoreAdapter {
   }) => void;
   insertCreatedTasks: (createdTasks: Task[]) => void;
   removeTask: (taskId: number) => void;
+  removeSoftDeletedTask?: (taskId: number) => void;
+  markTasksStale?: () => void;
   refreshFacets?: () => Promise<void>;
   refreshSummary?: () => Promise<void>;
   onCreatedBatch?: (batch: CreatedTaskBatch) => void;
@@ -31,6 +33,7 @@ export interface TaskStoreAdapter {
 
 interface UseSprintTasksOptions {
   currentSprintId: number | null;
+  isSprintClosed?: boolean;
   currentUser: User | null;
   allUsers: User[];
   properties: Property[];
@@ -48,6 +51,7 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
 
 export function useSprintTasks({
   currentSprintId,
+  isSprintClosed = false,
   currentUser,
   allUsers,
   properties,
@@ -642,12 +646,93 @@ export function useSprintTasks({
     [applyQuickUpdate]
   );
 
+  const restoreDeletedTask = useCallback(
+    async (taskId: number) => {
+      try {
+        const res = await api.restoreTask(taskId, currentSprintId || undefined);
+        const restoredTask: Task | undefined = res?.task || res?.data;
+        store.removeSoftDeletedTask?.(taskId);
+        if (restoredTask) {
+          store.insertCreatedTasks([restoredTask]);
+        } else {
+          await store.fallbackReload?.();
+        }
+        store.markTasksStale?.();
+        store.refreshFacets?.();
+        store.refreshSummary?.();
+        playSound('update');
+        scheduleTaskMotionFeedback({
+          taskId,
+          tone: 'accent',
+          mode: 'appear',
+        });
+        const ownerName = restoredTask?.assigned_to_name
+          ? restoredTask.assigned_to_name.split(' ')[0]
+          : null;
+        notifySuccess(
+          ownerName
+            ? `Suppression annulée — tâche restaurée pour ${ownerName}.`
+            : 'Suppression annulée : tâche restaurée dans le sprint.'
+        );
+      } catch (err: any) {
+        if (!isNetworkError(err)) {
+          notifyError(err, "Impossible d'annuler la suppression de cette tâche.");
+        }
+      }
+    },
+    [currentSprintId, store, notifySuccess, notifyError]
+  );
+
+  const requeueDeletedTask = useCallback(
+    async (taskId: number, userId: number | null) => {
+      try {
+        const res = await api.requeueDeletedTask(taskId, userId, currentSprintId || undefined);
+        const requeuedTask: Task | undefined = res?.task || res?.data;
+        store.removeSoftDeletedTask?.(taskId);
+        if (requeuedTask) {
+          store.insertCreatedTasks([requeuedTask]);
+        } else {
+          await store.fallbackReload?.();
+        }
+        store.markTasksStale?.();
+        store.refreshFacets?.();
+        store.refreshSummary?.();
+        playSound('update');
+        scheduleTaskMotionFeedback({
+          taskId,
+          tone: 'accent',
+          mode: 'appear',
+        });
+        const targetUser = userId ? allUsers.find((u) => u.id === userId) : undefined;
+        notifySuccess(
+          targetUser
+            ? `Tâche réattribuée en attente à ${targetUser.name} (sprint suivant).`
+            : 'Tâche déplacée dans « Tâches à attribuer ».'
+        );
+      } catch (err: any) {
+        if (!isNetworkError(err)) {
+          notifyError(err, 'Impossible de réattribuer cette tâche.');
+        }
+      }
+    },
+    [currentSprintId, allUsers, store, notifySuccess, notifyError]
+  );
+
   const deleteTask = useCallback(
     async (id: number) => {
+      const targetTask = store.findTask(id);
+      const willSoftDelete =
+        !isSprintClosed &&
+        !!targetTask &&
+        targetTask.status !== 'pending' &&
+        !targetTask.is_unplanned;
+
       const confirmed = await confirm({
-        title: 'Supprimer la tâche',
-        message: 'Voulez-vous vraiment supprimer cette tâche ? Cette action est irréversible.',
-        confirmLabel: 'Supprimer',
+        title: willSoftDelete ? 'Mettre la tâche à supprimer' : 'Supprimer la tâche',
+        message: willSoftDelete
+          ? 'Cette tâche sera placée dans « Tâches à supprimer » (Plan d’action de la réunion) et ne sera supprimée définitivement qu’à la clôture du sprint.'
+          : 'Voulez-vous vraiment supprimer cette tâche ? Cette action est irréversible.',
+        confirmLabel: willSoftDelete ? 'Mettre à supprimer' : 'Supprimer',
         variant: 'danger',
       });
       if (!confirmed) return;
@@ -663,9 +748,20 @@ export function useSprintTasks({
       store.removeTask(id);
 
       try {
-        await api.deleteTask(id, currentSprintId || undefined);
+        const res = await api.deleteTask(id, currentSprintId || undefined);
         store.refreshSummary?.();
-        notifySuccess('Tâche supprimée.');
+        if (res?.soft_deleted) {
+          notifySuccess('Tâche placée dans « Tâches à supprimer » pour la réunion.', {
+            action: {
+              label: 'Annuler',
+              onClick: () => {
+                void restoreDeletedTask(id);
+              },
+            },
+          });
+        } else {
+          notifySuccess('Tâche supprimée.');
+        }
       } catch (err: any) {
         if (!isNetworkError(err)) {
           await store.fallbackReload?.();
@@ -673,7 +769,7 @@ export function useSprintTasks({
         }
       }
     },
-    [confirm, currentSprintId, store, notifySuccess, notifyError]
+    [confirm, currentSprintId, isSprintClosed, store, notifySuccess, notifyError, restoreDeletedTask]
   );
 
   const toggleSubtask = useCallback(
@@ -815,6 +911,8 @@ export function useSprintTasks({
     moveTaskProperty,
     assignTask,
     deleteTask,
+    restoreDeletedTask,
+    requeueDeletedTask,
     toggleSubtask,
     addSubtask,
     toggleStar,

@@ -10,6 +10,7 @@ import {
   Calendar,
   CheckCircle2,
   Sparkles,
+  Trash2,
   UserPlus,
 } from 'lucide-react';
 
@@ -48,6 +49,7 @@ export const CloseSprintModal: React.FC<CloseSprintModalProps> = ({
   const carryOverCount = meetingSummary.carry_over_count;
   const assignedPendingCount = meetingSummary.pending_assigned_count;
   const unassignedPendingCount = meetingSummary.pending_unassigned_count;
+  const softDeletedCount = meetingSummary.soft_deleted_count ?? 0;
   const decidedQuestionsCount = meetingSummary.decided_questions_count;
   const totalQuestionsCount = meetingSummary.questions_total;
 
@@ -256,6 +258,20 @@ export const CloseSprintModal: React.FC<CloseSprintModalProps> = ({
             </div>
           ))}
         </div>
+
+        {softDeletedCount > 0 && (
+          <div className="px-3 py-2 rounded-cdh-md bg-[var(--cdh-danger-soft)] border border-[var(--cdh-danger-accent)]/25 flex items-center justify-between gap-2 text-[12px] text-[var(--cdh-danger)] font-medium">
+            <span className="flex items-center gap-2">
+              <Trash2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+              <span>
+                <strong className="tabular-nums">{softDeletedCount}</strong> tâche
+                {softDeletedCount > 1 ? 's' : ''} en attente de suppression sera
+                {softDeletedCount > 1 ? 'ont' : ''} supprimée
+                {softDeletedCount > 1 ? 's' : ''} définitivement.
+              </span>
+            </span>
+          </div>
+        )}
 
         {totalQuestionsCount > 0 && (
           <p className="text-[11.5px] text-[var(--cdh-text-secondary)] px-0.5 tabular-nums">

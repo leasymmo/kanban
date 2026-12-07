@@ -8,6 +8,7 @@ import {
   MessageCircleQuestion,
   Plus,
   Scale,
+  Trash2,
   UserCheck,
   UserPlus,
   X,
@@ -363,6 +364,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       meetingStep,
       activeAnchor,
       pendingUnassignedCount,
+      softDeletedCount = 0,
       showAddPendingTask,
       onSelectParticipant,
       onAddPendingTask,
@@ -382,6 +384,17 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
         icon: <UserPlus className="w-3.5 h-3.5" strokeWidth={2} />,
         onClick: () => onSelectParticipant('meeting-section-unassigned-pool', 'pool'),
       });
+      if (softDeletedCount > 0) {
+        list.push({
+          id: 'm-trash',
+          label: `À supprimer (${softDeletedCount})`,
+          active: activeAnchor === 'trash',
+          accentColor: '#dc2626',
+          badge: softDeletedCount,
+          icon: <Trash2 className="w-3.5 h-3.5" strokeWidth={2} />,
+          onClick: () => onSelectParticipant('meeting-section-to-delete', 'trash'),
+        });
+      }
     }
 
     for (const user of users) {

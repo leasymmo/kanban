@@ -25,9 +25,9 @@ class SprintController {
             LEFT JOIN users u ON u.id = s.closed_by
             LEFT JOIN (
                 SELECT sprint_id,
-                       SUM(CASE WHEN status != 'pending' THEN 1 ELSE 0 END) as total_tasks,
-                       SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) as done_tasks,
-                       SUM(CASE WHEN status NOT IN ('done', 'pending') THEN 1 ELSE 0 END) as pending_tasks
+                       SUM(CASE WHEN status != 'pending' AND deleted_at IS NULL THEN 1 ELSE 0 END) as total_tasks,
+                       SUM(CASE WHEN status = 'done' AND deleted_at IS NULL THEN 1 ELSE 0 END) as done_tasks,
+                       SUM(CASE WHEN status NOT IN ('done', 'pending') AND deleted_at IS NULL THEN 1 ELSE 0 END) as pending_tasks
                 FROM sprint_tasks
                 GROUP BY sprint_id
             ) st_agg ON st_agg.sprint_id = s.id
@@ -53,20 +53,26 @@ class SprintController {
         $carryOverCount = 0;
         $pendingAssignedCount = 0;
         $pendingUnassignedCount = 0;
+        $softDeletedCount = 0;
         $perUserTasks = [];
 
         $stmtTasksAgg = $db->prepare("
             SELECT st.assigned_to,
                    st.status,
+                   CASE WHEN st.deleted_at IS NOT NULL THEN 1 ELSE 0 END AS is_deleted,
                    COUNT(*) AS cnt
             FROM sprint_tasks st
             WHERE st.sprint_id = ?
-            GROUP BY st.assigned_to, st.status
+            GROUP BY st.assigned_to, st.status, is_deleted
         ");
         $stmtTasksAgg->execute([$sprintId]);
 
         while ($row = $stmtTasksAgg->fetch(PDO::FETCH_ASSOC)) {
             $cnt = (int)$row['cnt'];
+            if ((int)$row['is_deleted'] === 1) {
+                $softDeletedCount += $cnt;
+                continue;
+            }
             $status = (string)$row['status'];
             $uid = $row['assigned_to'] !== null ? (int)$row['assigned_to'] : null;
 
@@ -140,6 +146,7 @@ class SprintController {
             'carry_over_count' => $carryOverCount,
             'pending_assigned_count' => $pendingAssignedCount,
             'pending_unassigned_count' => $pendingUnassignedCount,
+            'soft_deleted_count' => $softDeletedCount,
             'questions_total' => $questionsTotal,
             'decided_questions_count' => $decidedQuestionsCount,
             'undecided_questions_count' => $undecidedQuestionsCount,
@@ -334,6 +341,30 @@ class SprintController {
             $nextNumber = (int)$db->query("SELECT COALESCE(MAX(number), 0) + 1 FROM sprints FOR UPDATE")->fetchColumn();
             $nextName = $requestedNextName !== '' ? mb_substr($requestedNextName, 0, 150) : ("Point " . $nextNumber . " — " . date('d M Y'));
 
+            // -1. Hard delete définitif des tâches placées en « Tâches à supprimer » (soft delete non annulé en réunion)
+            $stmtSoftDeleted = $db->prepare("
+                SELECT task_id
+                FROM sprint_tasks
+                WHERE sprint_id = ? AND deleted_at IS NOT NULL
+            ");
+            $stmtSoftDeleted->execute([$id]);
+            $softDeletedTaskIds = array_values(array_unique(array_map('intval', $stmtSoftDeleted->fetchAll(PDO::FETCH_COLUMN))));
+            $purgedSoftDeletedCount = 0;
+
+            if (!empty($softDeletedTaskIds)) {
+                $stmtDelSoftLinks = $db->prepare("DELETE FROM sprint_tasks WHERE sprint_id = ? AND deleted_at IS NOT NULL");
+                $stmtDelSoftLinks->execute([$id]);
+                $purgedSoftDeletedCount = $stmtDelSoftLinks->rowCount();
+
+                $inDel = implode(',', array_fill(0, count($softDeletedTaskIds), '?'));
+                $stmtOrphans = $db->prepare("
+                    DELETE FROM tasks
+                    WHERE id IN ({$inDel})
+                      AND NOT EXISTS (SELECT 1 FROM sprint_tasks st WHERE st.task_id = tasks.id)
+                ");
+                $stmtOrphans->execute($softDeletedTaskIds);
+            }
+
             // 0. Figer uniquement les écarts d'état des sous-tâches dans l'archive du sprint clôturé
             \App\SubtaskStateHelper::freezeSprintSubtaskDeltas($db, (int)$id, (int)$sprint['number']);
 
@@ -365,7 +396,7 @@ class SprintController {
             $stmtPendingTasks = $db->prepare("
                 SELECT st.id as sprint_task_id, st.task_id, st.status, st.assigned_to, st.position
                 FROM sprint_tasks st
-                WHERE st.sprint_id = ? AND st.status != 'done'
+                WHERE st.sprint_id = ? AND st.status != 'done' AND st.deleted_at IS NULL
                 ORDER BY st.position ASC, st.id ASC
             ");
             $stmtPendingTasks->execute([$id]);
@@ -467,6 +498,7 @@ class SprintController {
                     'subtasks_rolled_over' => $rolledOverSubtasksCount,
                     'meeting_tasks_activated' => $meetingTasksActivated,
                     'unassigned_pending_moved' => $unassignedPendingMoved,
+                    'soft_deleted_purged' => $purgedSoftDeletedCount,
                     'question_answers_purged' => $purgedAnswersCount
                 ]
             ]);

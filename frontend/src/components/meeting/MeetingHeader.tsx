@@ -32,9 +32,11 @@ interface MeetingHeaderProps {
     done: number;
     toCarryOver: number;
     unassigned: number;
+    toDelete?: number;
   };
   undecidedQuestionsCount: number;
   pendingTotalCount: number;
+  softDeletedCount?: number;
   showAddPendingTask: boolean;
   onAddPendingTask: () => void;
   canCreateQuestion: boolean;
@@ -61,6 +63,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
   stats,
   undecidedQuestionsCount,
   pendingTotalCount,
+  softDeletedCount = 0,
   showAddPendingTask,
   onAddPendingTask,
   canCreateQuestion,
@@ -115,7 +118,7 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
       shortcut: '3',
       mobileLabel: 'Plan',
       label: "Plan d'action",
-      badgeCount: pendingTotalCount,
+      badgeCount: pendingTotalCount + softDeletedCount,
       badgeTone: 'warning',
     },
   ];
@@ -248,6 +251,11 @@ export const MeetingHeader: React.FC<MeetingHeaderProps> = React.memo(({
                     {stats.unassigned > 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)]">
                         {stats.unassigned} à attribuer
+                      </span>
+                    )}
+                    {(stats.toDelete ?? 0) > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--cdh-danger-soft)] text-[var(--cdh-danger)]">
+                        {stats.toDelete} à supprimer
                       </span>
                     )}
                   </div>

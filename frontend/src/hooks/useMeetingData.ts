@@ -17,6 +17,7 @@ export const EMPTY_MEETING_SUMMARY: SprintMeetingSummary = {
   carry_over_count: 0,
   pending_assigned_count: 0,
   pending_unassigned_count: 0,
+  soft_deleted_count: 0,
   questions_total: 0,
   decided_questions_count: 0,
   undecided_questions_count: 0,
@@ -67,11 +68,14 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
   const [retroGroups, setRetroGroups] = useState<Record<string, TaskGroupPage>>({});
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
   const [pendingPagination, setPendingPagination] = useState<PaginationMeta>(EMPTY_PAGINATION);
+  const [softDeletedTasks, setSoftDeletedTasks] = useState<Task[]>([]);
+  const [softDeletedPagination, setSoftDeletedPagination] = useState<PaginationMeta>(EMPTY_PAGINATION);
   const [meetingQuestions, setMeetingQuestions] = useState<Question[]>([]);
   const [questionsPagination, setQuestionsPagination] = useState<PaginationMeta>(EMPTY_PAGINATION);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingRetroUsers, setLoadingRetroUsers] = useState<Record<string, boolean>>({});
   const [isLoadingMorePending, setIsLoadingMorePending] = useState<boolean>(false);
+  const [isLoadingMoreSoftDeleted, setIsLoadingMoreSoftDeleted] = useState<boolean>(false);
   const [isLoadingMoreQuestions, setIsLoadingMoreQuestions] = useState<boolean>(false);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -87,11 +91,14 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
   retroGroupsRef.current = retroGroups;
   const pendingPagRef = useRef(pendingPagination);
   pendingPagRef.current = pendingPagination;
+  const softDeletedPagRef = useRef(softDeletedPagination);
+  softDeletedPagRef.current = softDeletedPagination;
   const questionsPagRef = useRef(questionsPagination);
   questionsPagRef.current = questionsPagination;
 
   const inFlightRetroRef = useRef<Set<string>>(new Set());
   const inFlightPendingRef = useRef(false);
+  const inFlightSoftDeletedRef = useRef(false);
   const inFlightQuestionsRef = useRef(false);
 
   const fetchMeetingSnapshot = useCallback(
@@ -102,7 +109,7 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
       setIsLoading(true);
 
       try {
-        const [retroRes, pendingRes, questionsRes] = await Promise.all([
+        const [retroRes, pendingRes, softDeletedRes, questionsRes] = await Promise.all([
           api.getTasks<GroupedTasksResponse>(
             {
               sprint_id: targetSprintId,
@@ -120,6 +127,18 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
               sprint_id: targetSprintId,
               scope: 'meeting',
               status: ['pending'],
+              sort_by: 'position',
+              sort_direction: 'asc',
+              limit: 40,
+              include_facets: 0,
+            },
+            controller.signal
+          ),
+          api.getTasks<PaginatedTasksResponse>(
+            {
+              sprint_id: targetSprintId,
+              scope: 'meeting',
+              deleted_only: 1,
               sort_by: 'position',
               sort_direction: 'asc',
               limit: 40,
@@ -145,6 +164,8 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
         setRetroGroups(retroRes.groups || {});
         setPendingTasks(pendingRes.data || []);
         setPendingPagination(pendingRes.pagination || EMPTY_PAGINATION);
+        setSoftDeletedTasks(softDeletedRes.data || []);
+        setSoftDeletedPagination(softDeletedRes.pagination || EMPTY_PAGINATION);
         setMeetingQuestions(questionsRes.data || []);
         setQuestionsPagination(questionsRes.pagination || EMPTY_PAGINATION);
         loadedSprintRef.current = targetSprintId;
@@ -266,6 +287,37 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
     }
   }, []);
 
+  const loadMoreSoftDeleted = useCallback(async () => {
+    const sid = sprintIdRef.current;
+    const pag = softDeletedPagRef.current;
+    if (!sid || !pag.has_more || !pag.next_cursor || inFlightSoftDeletedRef.current) return;
+
+    inFlightSoftDeletedRef.current = true;
+    setIsLoadingMoreSoftDeleted(true);
+    try {
+      const res = await api.getTasks<PaginatedTasksResponse>({
+        sprint_id: sid,
+        scope: 'meeting',
+        deleted_only: 1,
+        sort_by: 'position',
+        sort_direction: 'asc',
+        limit: 40,
+        cursor: pag.next_cursor,
+        include_facets: 0,
+      });
+      if (sprintIdRef.current !== sid) return;
+      setSoftDeletedTasks((prev) => mergeById(prev, res.data || []));
+      setSoftDeletedPagination(res.pagination || EMPTY_PAGINATION);
+    } catch (err: any) {
+      if (!isNetworkError(err)) {
+        onErrorRef.current?.(err?.message || 'Erreur lors du chargement des tâches à supprimer.');
+      }
+    } finally {
+      inFlightSoftDeletedRef.current = false;
+      setIsLoadingMoreSoftDeleted(false);
+    }
+  }, []);
+
   const loadMoreMeetingQuestions = useCallback(async () => {
     const sid = sprintIdRef.current;
     const pag = questionsPagRef.current;
@@ -346,6 +398,10 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
     });
   }, []);
 
+  const removeSoftDeletedTask = useCallback((taskId: number) => {
+    setSoftDeletedTasks((prev) => prev.filter((t) => t.id !== taskId));
+  }, []);
+
   const insertMeetingTasks = useCallback((createdTasks: Task[]) => {
     const pendingCreated = createdTasks.filter((t) => t.status === 'pending');
     if (pendingCreated.length > 0) {
@@ -392,6 +448,8 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
     setRetroGroups({});
     setPendingTasks([]);
     setPendingPagination(EMPTY_PAGINATION);
+    setSoftDeletedTasks([]);
+    setSoftDeletedPagination(EMPTY_PAGINATION);
     setMeetingQuestions([]);
     setQuestionsPagination(EMPTY_PAGINATION);
   }, []);
@@ -403,19 +461,24 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
       retroGroups,
       pendingTasks,
       pendingPagination,
+      softDeletedTasks,
+      softDeletedPagination,
       meetingQuestions,
       questionsPagination,
       allMeetingTasks,
       isLoading,
       loadingRetroUsers,
       isLoadingMorePending,
+      isLoadingMoreSoftDeleted,
       isLoadingMoreQuestions,
       refreshSummary,
       loadMoreRetroForUser,
       loadMorePending,
+      loadMoreSoftDeleted,
       loadMoreMeetingQuestions,
       patchMeetingTask,
       removeMeetingTask,
+      removeSoftDeletedTask,
       insertMeetingTasks,
       patchMeetingQuestion,
       insertMeetingQuestion,
@@ -428,19 +491,24 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
       retroGroups,
       pendingTasks,
       pendingPagination,
+      softDeletedTasks,
+      softDeletedPagination,
       meetingQuestions,
       questionsPagination,
       allMeetingTasks,
       isLoading,
       loadingRetroUsers,
       isLoadingMorePending,
+      isLoadingMoreSoftDeleted,
       isLoadingMoreQuestions,
       refreshSummary,
       loadMoreRetroForUser,
       loadMorePending,
+      loadMoreSoftDeleted,
       loadMoreMeetingQuestions,
       patchMeetingTask,
       removeMeetingTask,
+      removeSoftDeletedTask,
       insertMeetingTasks,
       patchMeetingQuestion,
       insertMeetingQuestion,

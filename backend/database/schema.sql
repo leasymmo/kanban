@@ -96,6 +96,8 @@ CREATE TABLE `sprint_tasks` (
   `is_unplanned` TINYINT(1) NOT NULL DEFAULT 0,
   `is_starred` TINYINT(1) NOT NULL DEFAULT 0,
   `is_new` TINYINT(1) NOT NULL DEFAULT 0,
+  `deleted_at` DATETIME NULL DEFAULT NULL,
+  `deleted_by` INT NULL DEFAULT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY `uniq_sprint_task` (`sprint_id`, `task_id`),
   INDEX `idx_sprint_status_pos` (`sprint_id`, `status`, `position`),
@@ -103,9 +105,11 @@ CREATE TABLE `sprint_tasks` (
   INDEX `idx_st_sprint_status_pos_task` (`sprint_id`, `status`, `position`, `task_id`),
   INDEX `idx_st_sprint_assigned_status_pos` (`sprint_id`, `assigned_to`, `status`, `position`, `task_id`),
   INDEX `idx_st_sprint_pos_task` (`sprint_id`, `position`, `task_id`),
+  INDEX `idx_st_sprint_deleted` (`sprint_id`, `deleted_at`),
   FOREIGN KEY (`sprint_id`) REFERENCES `sprints`(`id`) ON DELETE CASCADE,
   FOREIGN KEY (`task_id`) REFERENCES `tasks`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`assigned_to`) REFERENCES `users`(`id`) ON DELETE SET NULL
+  FOREIGN KEY (`assigned_to`) REFERENCES `users`(`id`) ON DELETE SET NULL,
+  FOREIGN KEY (`deleted_by`) REFERENCES `users`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 /* 5. Sous-tâches (Checklist & hiérarchie récursive multi-niveaux) */

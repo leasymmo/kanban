@@ -61,6 +61,9 @@ export interface Task {
   is_unplanned?: number | boolean;
   is_starred?: number | boolean;
   is_new?: number | boolean;
+  deleted_at?: string | null;
+  deleted_by?: number | null;
+  deleted_by_name?: string | null;
   subtasks: Subtask[];
   can_edit?: boolean;
   can_delete?: boolean;
@@ -202,6 +205,7 @@ export interface SprintMeetingSummary {
   carry_over_count: number;
   pending_assigned_count: number;
   pending_unassigned_count: number;
+  soft_deleted_count: number;
   questions_total: number;
   decided_questions_count: number;
   undecided_questions_count: number;

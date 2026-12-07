@@ -186,7 +186,7 @@ class PropertyController {
                 SELECT t.id, t.title, st.status
                 FROM sprint_tasks st
                 JOIN tasks t ON t.id = st.task_id
-                WHERE st.sprint_id = ? AND t.property_id = ? AND st.status != 'done'
+                WHERE st.sprint_id = ? AND t.property_id = ? AND st.status != 'done' AND st.deleted_at IS NULL
                 ORDER BY st.position ASC, t.id ASC
             ");
             $stmt->execute([$activeSprint['id'], $id]);
@@ -227,7 +227,7 @@ class PropertyController {
                 SELECT st.id as sprint_task_id, st.sprint_id, st.task_id, st.status, t.title
                 FROM sprint_tasks st
                 JOIN tasks t ON t.id = st.task_id
-                WHERE st.sprint_id = ? AND t.property_id = ? AND st.status != 'done'
+                WHERE st.sprint_id = ? AND t.property_id = ? AND st.status != 'done' AND st.deleted_at IS NULL
                 ORDER BY st.position ASC, t.id ASC
             ");
             $stmtPending->execute([$activeSprint['id'], $id]);

@@ -406,7 +406,7 @@ class TaskController {
                 SELECT t.id, t.title, t.description, t.created_by,
                        t.property_id, t.priority, t.due_date,
                        st.id as sprint_task_id, st.sprint_id, st.status, st.assigned_to, st.position,
-                       st.is_unplanned, st.is_starred, st.is_new,
+                       st.is_unplanned, st.is_starred, st.is_new, st.deleted_at, st.deleted_by,
                        s.status as sprint_status, s.number as sprint_number
                 FROM tasks t
                 JOIN sprint_tasks st ON st.task_id = t.id
@@ -420,7 +420,7 @@ class TaskController {
                 SELECT t.id, t.title, t.description, t.created_by,
                        t.property_id, t.priority, t.due_date,
                        st.id as sprint_task_id, st.sprint_id, st.status, st.assigned_to, st.position,
-                       st.is_unplanned, st.is_starred, st.is_new,
+                       st.is_unplanned, st.is_starred, st.is_new, st.deleted_at, st.deleted_by,
                        s.status as sprint_status, s.number as sprint_number
                 FROM tasks t
                 JOIN sprint_tasks st ON st.task_id = t.id
@@ -453,6 +453,15 @@ class TaskController {
 
         if (!$isAssignedToMe && !$isCreatedByMeUnassigned) {
             Response::error("Vous n'avez pas l'autorisation de {$actionLabel} cette tâche.", 403);
+        }
+    }
+
+    /**
+     * Vérifie que la tâche n'est pas en attente de suppression (soft delete).
+     */
+    private function assertTaskNotSoftDeleted(array $task, string $actionLabel = 'modifier'): void {
+        if (!empty($task['deleted_at'])) {
+            Response::error("Cette tâche est en attente de suppression. Annulez la suppression avant de la {$actionLabel}.", 400);
         }
     }
 
@@ -829,6 +838,7 @@ class TaskController {
         }
 
         $this->assertCanModifyTask($currentUser, $task, 'modifier');
+        $this->assertTaskNotSoftDeleted($task, 'modifier');
 
         $title = array_key_exists('title', $body) ? Request::string($body, 'title') : $task['title'];
         if ($title === '' || mb_strlen($title) > 255) {
@@ -1104,6 +1114,7 @@ class TaskController {
         }
 
         $this->assertCanModifyTask($currentUser, $task, 'déplacer');
+        $this->assertTaskNotSoftDeleted($task, 'déplacer');
 
         // Valider statut et logement AVANT d'ouvrir la transaction
         $hasStatusChange = array_key_exists('status', $body) && $body['status'] !== null;
@@ -1261,6 +1272,7 @@ class TaskController {
         }
 
         $this->assertCanModifyTask($currentUser, $task, 'changer le statut de');
+        $this->assertTaskNotSoftDeleted($task, 'changer le statut');
 
         if ($task['status'] === 'pending') {
             Response::error("Une tâche en attente (pending) ne peut pas changer de statut avant la clôture du sprint.", 400);
@@ -1294,6 +1306,7 @@ class TaskController {
         }
 
         $this->assertCanModifyTask($currentUser, $task, 'mettre en avant');
+        $this->assertTaskNotSoftDeleted($task, 'mettre en avant');
 
         if ($task['status'] === 'pending') {
             Response::error("Une tâche en attente (pending) ne peut pas être mise en avant.", 400);
@@ -1313,6 +1326,8 @@ class TaskController {
 
     /**
      * DELETE /api/tasks/{id}
+     * Soft delete pour les tâches planifiées actives (hors tâche complémentaire et hors tâche en attente) ;
+     * hard delete immédiat pour les tâches complémentaires, les tâches en attente ou sur sprint clôturé.
      */
     public function delete(int $id): void {
         $currentUser = Auth::requireWrite();
@@ -1328,6 +1343,44 @@ class TaskController {
 
         $this->assertCanModifyTask($currentUser, $task, 'supprimer');
 
+        if (!empty($task['deleted_at'])) {
+            Response::error('Cette tâche est déjà dans « Tâches à supprimer » pour validation en réunion.', 400);
+        }
+
+        $isSoftDelete = ($task['sprint_status'] === 'active')
+            && ($task['status'] !== 'pending')
+            && ((int)($task['is_unplanned'] ?? 0) === 0);
+
+        if ($isSoftDelete) {
+            $stmtSoft = $db->prepare("
+                UPDATE sprint_tasks
+                SET deleted_at = ?, deleted_by = ?
+                WHERE id = ?
+            ");
+            $stmtSoft->execute([
+                date('Y-m-d H:i:s'),
+                (int)$currentUser['id'],
+                $task['sprint_task_id']
+            ]);
+
+            $hydrated = TaskQuerySpec::hydrateTasksByIds(
+                $db,
+                [$id],
+                (int)$task['sprint_id'],
+                (int)($task['sprint_number'] ?? 0),
+                (string)$task['sprint_status'],
+                $currentUser
+            );
+
+            Response::json([
+                'success' => true,
+                'soft_deleted' => true,
+                'task' => $hydrated[0] ?? null,
+                'message' => 'Tâche placée dans « Tâches à supprimer » pour validation en réunion.'
+            ]);
+            return;
+        }
+
         $db->beginTransaction();
         try {
             $stmtDelLink = $db->prepare("DELETE FROM sprint_tasks WHERE id = ?");
@@ -1342,12 +1395,134 @@ class TaskController {
             }
 
             $db->commit();
-            Response::success(null, 'Tâche supprimée');
+            Response::json([
+                'success' => true,
+                'soft_deleted' => false,
+                'message' => 'Tâche supprimée'
+            ]);
         } catch (\Throwable $e) {
             $db->rollBack();
             error_log('Erreur TaskController::delete : ' . $e->getMessage());
             Response::error('Erreur interne lors de la suppression de la tâche.', 500);
         }
+    }
+
+    /**
+     * POST /api/tasks/{id}/restore
+     * Annule le soft delete : la tâche retourne dans le sprint de l'associé auquel elle était attribuée.
+     */
+    public function restore(int $id): void {
+        $currentUser = Auth::requireWrite();
+        $db = Database::getConnection();
+
+        $body = Request::jsonBody();
+        $sprintId = !empty($body['sprint_id']) ? (int)$body['sprint_id'] : null;
+
+        $task = $this->resolveTaskInSprint($db, $id, $sprintId);
+        if (!$task) {
+            Response::error('Tâche introuvable', 404);
+        }
+
+        $this->assertCanModifyTask($currentUser, $task, 'annuler la suppression de');
+
+        if (empty($task['deleted_at'])) {
+            Response::error("Cette tâche n'est pas en attente de suppression.", 400);
+        }
+
+        if ($task['assigned_to'] === null && $task['status'] !== 'pending') {
+            Response::error("Le responsable d'origine n'existe plus. Veuillez réattribuer cette tâche.", 400);
+        }
+
+        $stmtRestore = $db->prepare("
+            UPDATE sprint_tasks
+            SET deleted_at = NULL, deleted_by = NULL
+            WHERE id = ?
+        ");
+        $stmtRestore->execute([$task['sprint_task_id']]);
+
+        $hydrated = TaskQuerySpec::hydrateTasksByIds(
+            $db,
+            [$id],
+            (int)$task['sprint_id'],
+            (int)($task['sprint_number'] ?? 0),
+            (string)$task['sprint_status'],
+            $currentUser
+        );
+
+        Response::json([
+            'success' => true,
+            'task' => $hydrated[0] ?? null,
+            'data' => $hydrated[0] ?? null,
+            'message' => 'Suppression annulée : tâche restaurée dans le sprint.'
+        ]);
+    }
+
+    /**
+     * POST /api/tasks/{id}/requeue
+     * Sort une tâche du soft delete et la passe en « tâche en attente » (pending) pour l'associé sélectionné
+     * ou en non-attribuée (« Tâches à attribuer »).
+     */
+    public function requeueDeleted(int $id): void {
+        $currentUser = Auth::requireWrite();
+        $db = Database::getConnection();
+
+        $body = Request::jsonBody();
+        $sprintId = !empty($body['sprint_id']) ? (int)$body['sprint_id'] : null;
+
+        $task = $this->resolveTaskInSprint($db, $id, $sprintId);
+        if (!$task) {
+            Response::error('Tâche introuvable', 404);
+        }
+
+        $this->assertCanModifyTask($currentUser, $task, 'réattribuer');
+
+        if (empty($task['deleted_at'])) {
+            Response::error("Cette tâche n'est pas en attente de suppression.", 400);
+        }
+
+        if ($task['sprint_status'] === 'closed') {
+            Response::error('Impossible de réattribuer une tâche sur un sprint clôturé.', 403);
+        }
+
+        $assignedTo = (array_key_exists('assigned_to', $body) && !empty($body['assigned_to']))
+            ? (int)$body['assigned_to']
+            : null;
+
+        if ($currentUser['role'] !== 'admin' && $assignedTo !== null && $assignedTo !== (int)$currentUser['id']) {
+            Response::error("Seul un administrateur peut réattribuer une tâche à un autre utilisateur.", 403);
+        }
+
+        $this->assertUserExists($db, $assignedTo);
+
+        $stmtRequeue = $db->prepare("
+            UPDATE sprint_tasks
+            SET deleted_at = NULL,
+                deleted_by = NULL,
+                status = 'pending',
+                assigned_to = ?,
+                is_starred = 0,
+                is_new = 0
+            WHERE id = ?
+        ");
+        $stmtRequeue->execute([$assignedTo, $task['sprint_task_id']]);
+
+        $hydrated = TaskQuerySpec::hydrateTasksByIds(
+            $db,
+            [$id],
+            (int)$task['sprint_id'],
+            (int)($task['sprint_number'] ?? 0),
+            (string)$task['sprint_status'],
+            $currentUser
+        );
+
+        Response::json([
+            'success' => true,
+            'task' => $hydrated[0] ?? null,
+            'data' => $hydrated[0] ?? null,
+            'message' => $assignedTo !== null
+                ? 'Tâche réattribuée en attente pour le prochain sprint.'
+                : 'Tâche déplacée dans « Tâches à attribuer ».'
+        ]);
     }
 
     /**
@@ -1367,6 +1542,7 @@ class TaskController {
         }
 
         $this->assertCanModifyTask($currentUser, $task, "ajouter des sous-tâches à");
+        $this->assertTaskNotSoftDeleted($task, 'modifier');
 
         $title = Request::string($body, 'title');
         if ($title === '' || mb_strlen($title) > 255) {
@@ -1467,6 +1643,7 @@ class TaskController {
         }
 
         $this->assertCanModifyTask($currentUser, $task, 'cocher les sous-tâches de');
+        $this->assertTaskNotSoftDeleted($task, 'modifier');
 
         $sprintNumMap = SubtaskStateHelper::getSprintNumberMap($db);
         if (!SubtaskStateHelper::isVisibleInSprint($subtask, (int)$task['sprint_number'], $sprintNumMap)) {
@@ -1529,6 +1706,7 @@ class TaskController {
         }
 
         $this->assertCanModifyTask($currentUser, $task, 'supprimer les sous-tâches de');
+        $this->assertTaskNotSoftDeleted($task, 'modifier');
 
         $sprintNumMap = SubtaskStateHelper::getSprintNumberMap($db);
         if (!SubtaskStateHelper::isVisibleInSprint($subtask, (int)$task['sprint_number'], $sprintNumMap)) {

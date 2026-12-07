@@ -293,7 +293,12 @@ export const api = {
       success: boolean;
       message: string;
       new_sprint_id: number;
-      stats: { tasks_rolled_over: number; subtasks_rolled_over: number; meeting_tasks_activated?: number };
+      stats: {
+        tasks_rolled_over: number;
+        subtasks_rolled_over: number;
+        meeting_tasks_activated?: number;
+        soft_deleted_purged?: number;
+      };
     }>(`/sprints/${id}/close`, {
       method: 'POST',
       body: JSON.stringify({ next_name: nextName, notes })
@@ -388,8 +393,27 @@ export const api = {
 
   async deleteTask(id: number, sprintId?: number) {
     const query = sprintId ? `?sprint_id=${sprintId}` : '';
-    return request<{ success: boolean }>(`/tasks/${id}${query}`, {
+    return request<{
+      success: boolean;
+      soft_deleted?: boolean;
+      task?: Task;
+      message?: string;
+    }>(`/tasks/${id}${query}`, {
       method: 'DELETE'
+    });
+  },
+
+  async restoreTask(id: number, sprintId?: number) {
+    return request<{ success: boolean; task?: Task; data?: Task; message: string }>(`/tasks/${id}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ sprint_id: sprintId })
+    });
+  },
+
+  async requeueDeletedTask(id: number, assignedTo: number | null, sprintId?: number) {
+    return request<{ success: boolean; task?: Task; data?: Task; message: string }>(`/tasks/${id}/requeue`, {
+      method: 'POST',
+      body: JSON.stringify({ assigned_to: assignedTo, sprint_id: sprintId })
     });
   },
 

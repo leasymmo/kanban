@@ -127,8 +127,17 @@ final class TaskQuerySpec
             throw new PaginationException("Paramètre « scope » invalide : {$scope}.");
         }
 
-        // Le tableau Kanban/Propriétés/Liste exclut toujours les tâches 'pending' ou sans responsable (App.tsx L560)
+        // Le tableau Kanban/Propriétés/Liste exclut toujours les tâches 'pending', sans responsable ou soft-deleted
         $isBoardScope = ($scope === 'board');
+
+        $deletedOnly = QueryFilter::parseOptionalBool($params, 'deleted_only') === 1;
+        if ($deletedOnly && $isBoardScope) {
+            $filter->markEmpty();
+        } elseif ($deletedOnly) {
+            $filter->addRawClause('st.deleted_at IS NOT NULL');
+        } else {
+            $filter->addRawClause('st.deleted_at IS NULL');
+        }
 
         // 1. Statuts
         if (!$omitStatus) {
@@ -335,10 +344,12 @@ final class TaskQuerySpec
             t.created_at, t.updated_at,
             st.sprint_id, st.status, st.assigned_to, st.position,
             st.is_unplanned, st.is_starred, st.is_new,
+            st.deleted_at, st.deleted_by,
             p.name AS property_name, p.color AS property_color, p.code AS property_code,
             ua.name AS assigned_to_name, ua.initials AS assigned_to_initials, ua.avatar_color AS assigned_to_color, ua.avatar_url AS assigned_to_avatar_url,
             COALESCE(uc.name, 'Ancien associé') AS created_by_name,
-            COALESCE(uc.initials, '?') AS created_by_initials
+            COALESCE(uc.initials, '?') AS created_by_initials,
+            ud.name AS deleted_by_name
         ";
 
         $subtaskJoin = '';
@@ -379,6 +390,7 @@ final class TaskQuerySpec
             LEFT JOIN properties p ON p.id = t.property_id
             LEFT JOIN users ua ON ua.id = st.assigned_to
             LEFT JOIN users uc ON uc.id = t.created_by
+            LEFT JOIN users ud ON ud.id = st.deleted_by
             {$subtaskJoin}
         ";
 
@@ -438,6 +450,9 @@ final class TaskQuerySpec
             $task['is_unplanned'] = (int)$task['is_unplanned'];
             $task['is_starred'] = (int)$task['is_starred'];
             $task['is_new'] = (int)$task['is_new'];
+            $task['deleted_at'] = $task['deleted_at'] ?? null;
+            $task['deleted_by'] = isset($task['deleted_by']) && $task['deleted_by'] !== null ? (int)$task['deleted_by'] : null;
+            $task['deleted_by_name'] = $task['deleted_by_name'] ?? null;
             $task['subtasks'] = $subtasksMap[$taskId] ?? [];
 
             $isOwner = ($assignedTo !== null && $assignedTo === $currentUserId)
@@ -447,7 +462,7 @@ final class TaskQuerySpec
             $task['can_edit'] = $canModify;
             $task['can_delete'] = $canModify;
             $task['can_assign'] = $isAdmin;
-            $task['can_star'] = $canModify && ($task['status'] !== 'pending');
+            $task['can_star'] = $canModify && ($task['status'] !== 'pending') && empty($task['deleted_at']);
         }
         unset($task);
 
@@ -481,15 +496,18 @@ final class TaskQuerySpec
                    t.created_at, t.updated_at,
                    st.sprint_id, st.status, st.assigned_to, st.position,
                    st.is_unplanned, st.is_starred, st.is_new,
+                   st.deleted_at, st.deleted_by,
                    p.name AS property_name, p.color AS property_color, p.code AS property_code,
                    ua.name AS assigned_to_name, ua.initials AS assigned_to_initials, ua.avatar_color AS assigned_to_color, ua.avatar_url AS assigned_to_avatar_url,
                    COALESCE(uc.name, 'Ancien associé') AS created_by_name,
-                   COALESCE(uc.initials, '?') AS created_by_initials
+                   COALESCE(uc.initials, '?') AS created_by_initials,
+                   ud.name AS deleted_by_name
             FROM sprint_tasks st
             JOIN tasks t ON t.id = st.task_id
             LEFT JOIN properties p ON p.id = t.property_id
             LEFT JOIN users ua ON ua.id = st.assigned_to
             LEFT JOIN users uc ON uc.id = t.created_by
+            LEFT JOIN users ud ON ud.id = st.deleted_by
             WHERE st.sprint_id = ? AND t.id IN ({$placeholders})
             ORDER BY st.position ASC, t.id ASC
         ");

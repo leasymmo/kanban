@@ -350,7 +350,8 @@ export const App: React.FC = () => {
     () => ({
       findTask: (taskId) =>
         paginatedTasksRef.current.findLoadedTask(taskId) ??
-        meetingDataRef.current.allMeetingTasks.find((t) => t.id === taskId),
+        meetingDataRef.current.allMeetingTasks.find((t) => t.id === taskId) ??
+        meetingDataRef.current.softDeletedTasks.find((t) => t.id === taskId),
       findTaskBySubtaskId: (subtaskId) =>
         paginatedTasksRef.current.loadedTasks.find((t) =>
           (t.subtasks || []).some((st) => st.id === subtaskId)
@@ -379,6 +380,12 @@ export const App: React.FC = () => {
       removeTask: (taskId) => {
         paginatedTasksRef.current.removeTaskFromStore(taskId);
         meetingDataRef.current.removeMeetingTask(taskId);
+      },
+      removeSoftDeletedTask: (taskId) => {
+        meetingDataRef.current.removeSoftDeletedTask(taskId);
+      },
+      markTasksStale: () => {
+        paginatedTasksRef.current.markStale();
       },
       refreshFacets: () => paginatedTasksRef.current.refreshFacetsSilently(),
       refreshSummary: () => meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined),
@@ -413,11 +420,14 @@ export const App: React.FC = () => {
     moveTaskProperty,
     assignTask,
     deleteTask,
+    restoreDeletedTask,
+    requeueDeletedTask,
     toggleSubtask,
     addSubtask,
     toggleStar,
   } = useSprintTasks({
     currentSprintId,
+    isSprintClosed: (sprints.find((s) => s.id === currentSprintId) || sprints[0])?.status === 'closed',
     currentUser,
     allUsers,
     properties,
@@ -1333,6 +1343,7 @@ export const App: React.FC = () => {
                   <MeetingView
                     sprint={activeSprint}
                     tasks={meetingData.allMeetingTasks}
+                    softDeletedTasks={meetingData.softDeletedTasks}
                     questions={meetingData.meetingQuestions}
                     meetingSummary={meetingData.meetingSummary}
                     retroGroups={meetingData.retroGroups}
@@ -1341,6 +1352,9 @@ export const App: React.FC = () => {
                     pendingPagination={meetingData.pendingPagination}
                     isLoadingMorePending={meetingData.isLoadingMorePending}
                     onLoadMorePending={meetingData.loadMorePending}
+                    softDeletedPagination={meetingData.softDeletedPagination}
+                    isLoadingMoreSoftDeleted={meetingData.isLoadingMoreSoftDeleted}
+                    onLoadMoreSoftDeleted={meetingData.loadMoreSoftDeleted}
                     questionsPagination={meetingData.questionsPagination}
                     isLoadingMoreQuestions={meetingData.isLoadingMoreQuestions}
                     onLoadMoreMeetingQuestions={meetingData.loadMoreMeetingQuestions}
@@ -1350,6 +1364,8 @@ export const App: React.FC = () => {
                     onUpdateTaskStatus={updateTaskStatus}
                     onAssignTask={assignTask}
                     onDeleteTask={deleteTask}
+                    onRestoreDeletedTask={restoreDeletedTask}
+                    onRequeueDeletedTask={requeueDeletedTask}
                     onToggleSubtask={toggleSubtask}
                     onSetQuestionDecision={handleSetQuestionDecision}
                     onEditTask={handleEditTask}

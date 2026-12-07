@@ -222,6 +222,10 @@ export function usePaginatedTasks({
     [applyResponsePayload, cancelPendingMoreRequests]
   );
 
+  const markStale = useCallback(() => {
+    lastCompletedSignatureRef.current = '';
+  }, []);
+
   const resetStore = useCallback(() => {
     mainAbortRef.current?.abort();
     cancelPendingMoreRequests();
@@ -877,6 +881,7 @@ export function usePaginatedTasks({
       isLoadingMoreList,
       loadingMoreColumns,
       hydrateFromServerPayload,
+      markStale,
       resetStore,
       reloadCurrentView,
       refreshFacetsSilently,
@@ -900,6 +905,7 @@ export function usePaginatedTasks({
       isLoadingMoreList,
       loadingMoreColumns,
       hydrateFromServerPayload,
+      markStale,
       resetStore,
       reloadCurrentView,
       refreshFacetsSilently,

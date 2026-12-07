@@ -19,6 +19,7 @@ import { MeetingShortcutsModal } from './meeting/MeetingShortcutsModal';
 interface MeetingViewProps {
   sprint?: Sprint | null;
   tasks: Task[];
+  softDeletedTasks?: Task[];
   questions: Question[];
   meetingSummary: SprintMeetingSummary;
   retroGroups?: Record<string, TaskGroupPage>;
@@ -27,6 +28,9 @@ interface MeetingViewProps {
   pendingPagination?: PaginationMeta;
   isLoadingMorePending?: boolean;
   onLoadMorePending?: () => void;
+  softDeletedPagination?: PaginationMeta;
+  isLoadingMoreSoftDeleted?: boolean;
+  onLoadMoreSoftDeleted?: () => void;
   questionsPagination?: PaginationMeta;
   isLoadingMoreQuestions?: boolean;
   onLoadMoreMeetingQuestions?: () => void;
@@ -36,6 +40,8 @@ interface MeetingViewProps {
   onUpdateTaskStatus: (taskId: number, status: TaskStatus) => void;
   onAssignTask: (taskId: number, userId: number | null) => void;
   onDeleteTask?: (taskId: number) => void;
+  onRestoreDeletedTask?: (taskId: number) => Promise<void> | void;
+  onRequeueDeletedTask?: (taskId: number, userId: number | null) => Promise<void> | void;
   onToggleSubtask: (subtaskId: number) => void;
   onSetQuestionDecision?: (questionId: number, finalAnswer: string) => Promise<void>;
   onEditTask: (task: Task) => void;
@@ -66,6 +72,7 @@ function readStoredParticipantId(key: string): number | null {
 export const MeetingView: React.FC<MeetingViewProps> = ({
   sprint,
   tasks,
+  softDeletedTasks = [],
   questions,
   meetingSummary,
   retroGroups,
@@ -74,6 +81,9 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
   pendingPagination,
   isLoadingMorePending = false,
   onLoadMorePending,
+  softDeletedPagination,
+  isLoadingMoreSoftDeleted = false,
+  onLoadMoreSoftDeleted,
   questionsPagination,
   isLoadingMoreQuestions = false,
   onLoadMoreMeetingQuestions,
@@ -83,6 +93,8 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
   onUpdateTaskStatus,
   onAssignTask,
   onDeleteTask,
+  onRestoreDeletedTask,
+  onRequeueDeletedTask,
   onToggleSubtask,
   onSetQuestionDecision,
   onEditTask,
@@ -113,7 +125,7 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
   const [expandedAccordions, setExpandedAccordions] = useState<Record<number, boolean>>({});
 
   // Scroll-spy & navigation directe via la barre flottante gauche
-  const [activeAnchor, setActiveAnchor] = useState<number | 'pool' | null>(null);
+  const [activeAnchor, setActiveAnchor] = useState<number | 'pool' | 'trash' | null>(null);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const lockSpyRef = useRef(false);
   const scrollLockTimerRef = useRef<number | null>(null);
@@ -138,7 +150,7 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
   useEffect(() => {
     if (!sprint) return;
 
-    const initialKey: number | 'pool' | null =
+    const initialKey: number | 'pool' | 'trash' | null =
       meetingStep === 'unassigned' ? 'pool' : users[0]?.id ?? null;
     setActiveAnchor(initialKey);
 
@@ -156,7 +168,9 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
 
         const rawKey = visible[0].target.getAttribute('data-meeting-anchor');
         if (!rawKey) return;
-        setActiveAnchor(rawKey === 'pool' ? 'pool' : Number(rawKey));
+        setActiveAnchor(
+          rawKey === 'pool' ? 'pool' : rawKey === 'trash' ? 'trash' : Number(rawKey)
+        );
       },
       { rootMargin: '-20% 0px -65% 0px', threshold: 0 }
     );
@@ -187,7 +201,7 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
     };
   }, [meetingStep, users, sprint?.id]);
 
-  const scrollToSection = useCallback((elementId: string, anchorKey: number | 'pool') => {
+  const scrollToSection = useCallback((elementId: string, anchorKey: number | 'pool' | 'trash') => {
     const el = document.getElementById(elementId);
     if (!el) return;
 
@@ -293,9 +307,12 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
       }
 
       if (keyLower === 'j' || keyLower === 'k') {
-        const anchors: { elementId: string; key: number | 'pool' }[] = [
+        const anchors: { elementId: string; key: number | 'pool' | 'trash' }[] = [
           ...(meetingStep === 'unassigned'
-            ? [{ elementId: 'meeting-section-unassigned-pool', key: 'pool' as const }]
+            ? [
+                { elementId: 'meeting-section-unassigned-pool', key: 'pool' as const },
+                { elementId: 'meeting-section-to-delete', key: 'trash' as const },
+              ]
             : []),
           ...users.map((u) => ({
             elementId: `meeting-section-${meetingStep}-${u.id}`,
@@ -399,6 +416,7 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
           meetingStep,
           activeAnchor,
           pendingUnassignedCount: meetingSummary.pending_unassigned_count,
+          softDeletedCount: meetingSummary.soft_deleted_count ?? softDeletedTasks.length,
           showAddPendingTask: showFab,
           onSelectParticipant: scrollToSection,
           onAddPendingTask: handleAddPendingTask,
@@ -440,9 +458,11 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
           done: doneCount,
           toCarryOver: unfinishedCount,
           unassigned: meetingSummary.pending_unassigned_count,
+          toDelete: meetingSummary.soft_deleted_count ?? softDeletedTasks.length,
         }}
         undecidedQuestionsCount={undecidedQuestionsCount}
         pendingTotalCount={meetingSummary.pending_unassigned_count + meetingSummary.pending_assigned_count}
+        softDeletedCount={meetingSummary.soft_deleted_count ?? softDeletedTasks.length}
         showAddPendingTask={showFab}
         onAddPendingTask={handleAddPendingTask}
         canCreateQuestion={canCreateQuestion}
@@ -494,14 +514,20 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
             users={users}
             pendingUnassigned={pendingUnassigned}
             pendingAssigned={pendingAssigned}
+            softDeletedTasks={softDeletedTasks}
             pendingPagination={pendingPagination}
             isLoadingMorePending={isLoadingMorePending}
             onLoadMorePending={onLoadMorePending}
+            softDeletedPagination={softDeletedPagination}
+            isLoadingMoreSoftDeleted={isLoadingMoreSoftDeleted}
+            onLoadMoreSoftDeleted={onLoadMoreSoftDeleted}
             isAdmin={isAdmin}
             isReadOnly={isReadOnly}
             onAssignTask={onAssignTask}
             onEditPendingTask={onAddNewTask}
             onDeleteTask={onDeleteTask}
+            onRestoreDeletedTask={onRestoreDeletedTask}
+            onRequeueDeletedTask={onRequeueDeletedTask}
           />
         )}
       </div>

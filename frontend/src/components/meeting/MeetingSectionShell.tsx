@@ -17,6 +17,7 @@ interface MeetingSectionShellProps {
   progressPercent?: number;
   badges?: React.ReactNode;
   accentWarning?: boolean;
+  accentDanger?: boolean;
   children: React.ReactNode;
 }
 
@@ -33,6 +34,7 @@ export const MeetingSectionShell: React.FC<MeetingSectionShellProps> = ({
   progressPercent,
   badges,
   accentWarning = false,
+  accentDanger = false,
   children,
 }) => {
   return (
@@ -40,7 +42,11 @@ export const MeetingSectionShell: React.FC<MeetingSectionShellProps> = ({
       id={sectionId}
       data-meeting-anchor={dataAnchor}
       className={`scroll-mt-32 cdh-glass-column rounded-cdh-2xl p-3.5 sm:p-5 space-y-3.5 ${
-        accentWarning ? 'border-[var(--cdh-warning-accent)]/35' : ''
+        accentDanger
+          ? 'border-[var(--cdh-danger-accent)]/35'
+          : accentWarning
+          ? 'border-[var(--cdh-warning-accent)]/35'
+          : ''
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--cdh-border-hairline)]">

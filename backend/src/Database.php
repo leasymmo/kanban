@@ -78,7 +78,7 @@ class Database {
                 ");
             }
 
-            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'], $appliedVersions['v14_user_avatar'], $appliedVersions['v15_question_embeddings'])) {
+            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'], $appliedVersions['v14_user_avatar'], $appliedVersions['v15_question_embeddings'], $appliedVersions['v16_user_sound_prefs'], $appliedVersions['v17_sprint_task_soft_delete'])) {
                 return;
             }
 
@@ -570,6 +570,41 @@ class Database {
                         $db->exec("ALTER TABLE users ADD COLUMN sound_volume DECIMAL(4,2) NOT NULL DEFAULT 0.28 AFTER sound_enabled");
                     }
                     $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v16_user_sound_prefs']);
+                }
+            }
+
+            if (!isset($appliedVersions['v17_sprint_task_soft_delete'])) {
+                $driver = (string)$db->getAttribute(PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $cols = $db->query("PRAGMA table_info(sprint_tasks)")->fetchAll(PDO::FETCH_ASSOC);
+                    $existingCols = array_column($cols, 'name');
+                    if (!in_array('deleted_at', $existingCols, true)) {
+                        $db->exec("ALTER TABLE sprint_tasks ADD COLUMN deleted_at TEXT NULL DEFAULT NULL");
+                    }
+                    if (!in_array('deleted_by', $existingCols, true)) {
+                        $db->exec("ALTER TABLE sprint_tasks ADD COLUMN deleted_by INTEGER NULL DEFAULT NULL");
+                    }
+                    $db->exec("CREATE INDEX IF NOT EXISTS `idx_st_sprint_deleted` ON `sprint_tasks` (sprint_id, deleted_at)");
+                    $db->prepare("INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v17_sprint_task_soft_delete']);
+                } else {
+                    $colsDeletedAt = $db->query("SHOW COLUMNS FROM sprint_tasks LIKE 'deleted_at'")->fetchAll();
+                    if (empty($colsDeletedAt)) {
+                        $db->exec("ALTER TABLE sprint_tasks ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL AFTER is_new");
+                    }
+                    $colsDeletedBy = $db->query("SHOW COLUMNS FROM sprint_tasks LIKE 'deleted_by'")->fetchAll();
+                    if (empty($colsDeletedBy)) {
+                        $db->exec("ALTER TABLE sprint_tasks ADD COLUMN deleted_by INT NULL DEFAULT NULL AFTER deleted_at");
+                    }
+                    try {
+                        $idxExists = $db->query("SHOW INDEX FROM `sprint_tasks` WHERE Key_name = 'idx_st_sprint_deleted'")->fetchAll();
+                        if (empty($idxExists)) {
+                            $db->exec("ALTER TABLE sprint_tasks ADD INDEX `idx_st_sprint_deleted` (sprint_id, deleted_at)");
+                        }
+                    } catch (\Throwable $t) {}
+                    try {
+                        $db->exec("ALTER TABLE sprint_tasks ADD CONSTRAINT fk_sprint_tasks_deleted_by FOREIGN KEY (deleted_by) REFERENCES users(id) ON DELETE SET NULL");
+                    } catch (\Throwable $t) {}
+                    $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v17_sprint_task_soft_delete']);
                 }
             }
         } catch (\Throwable $e) {
