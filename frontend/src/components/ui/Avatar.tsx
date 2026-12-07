@@ -98,11 +98,13 @@ const EXTRA_SIZE_CLASS: Record<'xs' | 'sm' | 'md', string> = {
 };
 
 /**
- * Pile d'avatars superposés pour l'affichage multi-associés avec compteur +N.
+ * Pile d'avatars superposés pour l'affichage multi-associés :
+ * - jusqu'à `maxVisible` (2 par défaut) : affiche tous les avatars
+ * - au-delà : affiche `maxVisible - 1` avatar(s) puis un badge `+N` à la place du dernier créneau.
  */
 export const AvatarStack: React.FC<AvatarStackProps> = ({
   assignees,
-  maxVisible = 3,
+  maxVisible = 2,
   size = 'xs',
   ringClassName = 'ring-2 ring-[var(--cdh-surface-card)]',
   className = '',
@@ -122,8 +124,10 @@ export const AvatarStack: React.FC<AvatarStackProps> = ({
     );
   }
 
-  const visible = assignees.slice(0, maxVisible);
-  const extraCount = assignees.length - visible.length;
+  const showAll = assignees.length <= maxVisible;
+  const visibleCount = showAll ? assignees.length : Math.max(1, maxVisible - 1);
+  const visible = assignees.slice(0, visibleCount);
+  const extraCount = assignees.length - visibleCount;
 
   return (
     <span className={`inline-flex items-center ${OVERLAP_CLASS[size]} ${className}`.trim()}>
@@ -140,8 +144,8 @@ export const AvatarStack: React.FC<AvatarStackProps> = ({
       ))}
       {extraCount > 0 && (
         <span
-          className={`inline-flex items-center justify-center rounded-full font-bold bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-primary)] shrink-0 tabular-nums ${ringClassName} ${EXTRA_SIZE_CLASS[size]}`}
-          title={assignees.slice(maxVisible).map((a) => a.name).join(', ')}
+          className={`inline-flex items-center justify-center rounded-full font-bold bg-slate-200 dark:bg-[#2E384D] text-[var(--cdh-text-primary)] shrink-0 tabular-nums ${ringClassName} ${EXTRA_SIZE_CLASS[size]}`}
+          title={assignees.slice(visibleCount).map((a) => a.name).join(', ')}
         >
           +{extraCount}
         </span>

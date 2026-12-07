@@ -160,7 +160,7 @@ const RetroTaskCard: React.FC<RetroTaskCardProps> = React.memo(({
                     className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-[var(--cdh-surface-control)] text-[10.5px] font-semibold text-[var(--cdh-text-secondary)]"
                     title={`Tâche partagée : ${taskAssignees.map((a) => a.name).join(', ')}`}
                   >
-                    <AvatarStack assignees={taskAssignees} maxVisible={3} size="xs" />
+                    <AvatarStack assignees={taskAssignees} maxVisible={2} size="xs" />
                     <span>{formatAssigneesSummary(taskAssignees)}</span>
                   </span>
                 );

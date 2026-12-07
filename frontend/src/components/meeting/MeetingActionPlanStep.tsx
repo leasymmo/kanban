@@ -181,7 +181,7 @@ const ActionPlanTaskCard: React.FC<ActionPlanTaskCardProps> = React.memo(({
           className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-[var(--cdh-surface-control)] text-[10.5px] font-semibold text-[var(--cdh-text-secondary)]"
           title={`Partagée : ${currentAssignees.map((a) => a.name).join(', ')}`}
         >
-          <AvatarStack assignees={currentAssignees} maxVisible={3} size="xs" />
+          <AvatarStack assignees={currentAssignees} maxVisible={2} size="xs" />
           <span>{formatAssigneesSummary(currentAssignees)}</span>
         </span>
       )}
@@ -414,7 +414,7 @@ const SoftDeletedTaskCard: React.FC<SoftDeletedTaskCardProps> = React.memo(({
 
           {originalAssignees.length > 0 && (
             <span className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--cdh-surface-control)] text-[var(--cdh-text-primary)]">
-              <AvatarStack assignees={originalAssignees} maxVisible={3} size="xs" />
+              <AvatarStack assignees={originalAssignees} maxVisible={2} size="xs" />
               <span>
                 {originalAssignees.length === 1
                   ? originalAssignees[0].name.split(' ')[0]

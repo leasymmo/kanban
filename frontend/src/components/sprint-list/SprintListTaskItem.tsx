@@ -146,7 +146,7 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
           }
           return (
             <span className="min-w-0 flex items-center gap-2">
-              <AvatarStack assignees={taskAssignees} maxVisible={3} size="sm" />
+              <AvatarStack assignees={taskAssignees} maxVisible={2} size="sm" />
               <span className="text-[12px] font-medium text-[var(--cdh-text-primary)] truncate">
                 {taskAssignees.length === 1
                   ? taskAssignees[0].name.split(' ')[0]
@@ -350,7 +350,7 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
                 {visibleColumns.includes('assignee') && (
                   <span className="ml-auto shrink-0">
                     {taskAssignees.length > 0 ? (
-                      <AvatarStack assignees={taskAssignees} maxVisible={3} size="xs" />
+                      <AvatarStack assignees={taskAssignees} maxVisible={2} size="xs" />
                     ) : (
                       <span className="text-[10.5px] font-semibold text-[var(--cdh-warning)]">
                         À attribuer

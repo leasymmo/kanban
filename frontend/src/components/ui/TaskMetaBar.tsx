@@ -232,7 +232,7 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
 
   return (
     <div
-      className="flex items-center gap-1.5 flex-wrap"
+      className={`flex items-center ${size === 'sm' ? 'gap-1 sm:gap-1.5' : 'gap-1.5'} flex-wrap`}
       onClick={(e) => e.stopPropagation()}
     >
       {/* 1. Responsable(s) — Prototype 2 : Pile d'avatars interactive */}
@@ -267,7 +267,7 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
           {resolvedAssignees.length > 0 ? (
             <AvatarStack
               assignees={resolvedAssignees}
-              maxVisible={3}
+              maxVisible={2}
               size={size === 'sm' ? 'xs' : 'sm'}
               ringClassName="ring-2 ring-[var(--cdh-surface-card)]"
             />
