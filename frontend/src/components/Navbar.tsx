@@ -22,6 +22,7 @@ interface NavbarProps {
   onOpenAdminPanel?: () => void;
   onOpenSettings?: () => void;
   onOpenCommandPalette?: () => void;
+  notificationsSlot?: React.ReactNode;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
 }
@@ -158,6 +159,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAdminPanel,
   onOpenSettings,
   onOpenCommandPalette,
+  notificationsSlot,
   theme = 'light',
   onToggleTheme
 }) => {
@@ -260,16 +262,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="max-w-7xl mx-auto cdh-glass-chrome rounded-cdh-xl px-3 sm:px-4 transition-colors">
         {!isDesktop ? (
           /* Barre mobile ultra-compacte (<md) — 1 seule ligne pour maximiser l'espace des tâches */
-          <div className="flex items-center h-12">
-          <button
-            type="button"
-            onClick={() => setIsMobileCenterOpen(true)}
-            aria-expanded={isMobileCenterOpen}
-            aria-haspopup="dialog"
-            aria-label="Ouvrir le menu et le centre de contrôle"
-            className="w-full flex items-center justify-between gap-2 text-left cursor-pointer active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] rounded-cdh-lg"
-          >
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2 h-12">
+            <button
+              type="button"
+              onClick={() => setIsMobileCenterOpen(true)}
+              aria-expanded={isMobileCenterOpen}
+              aria-haspopup="dialog"
+              aria-label="Ouvrir le menu et le centre de contrôle"
+              className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] rounded-cdh-lg"
+            >
               <div className="w-7 h-7 rounded-[9px] bg-gradient-to-b from-[#0A84FF] to-[#007AFF] flex items-center justify-center shadow-sm font-bold text-white text-xs ring-1 ring-white/25 shrink-0">
                 C
               </div>
@@ -285,22 +286,32 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </span>
                 )}
               </div>
-            </div>
+            </button>
 
-            <span className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 min-h-[34px] rounded-full bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] shrink-0">
-              {currentUser && (
-                <Avatar
-                  initials={currentUser.initials}
-                  name={currentUser.name}
-                  color={currentUser.avatar_color || '#007AFF'}
-                  src={currentUser.avatar_url}
-                  size="xs"
-                />
-              )}
-              <Menu className="w-4 h-4 text-[var(--cdh-text-primary)]" strokeWidth={2} />
-            </span>
-          </button>
-        </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {notificationsSlot}
+
+              <button
+                type="button"
+                onClick={() => setIsMobileCenterOpen(true)}
+                aria-expanded={isMobileCenterOpen}
+                aria-haspopup="dialog"
+                aria-label="Ouvrir le menu principal"
+                className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 min-h-[34px] rounded-full bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] shrink-0 cursor-pointer active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
+              >
+                {currentUser && (
+                  <Avatar
+                    initials={currentUser.initials}
+                    name={currentUser.name}
+                    color={currentUser.avatar_color || '#007AFF'}
+                    src={currentUser.avatar_url}
+                    size="xs"
+                  />
+                )}
+                <Menu className="w-4 h-4 text-[var(--cdh-text-primary)]" strokeWidth={2} />
+              </button>
+            </div>
+          </div>
         ) : (
         /* Barre principale Tablette (md+) & Desktop (inchangée) */
         <div className="flex items-center justify-between h-14 gap-2 lg:gap-4">
@@ -403,6 +414,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </button>
             )}
+
+            {notificationsSlot}
 
             <div className="relative" ref={menuRef}>
               {currentUser && (

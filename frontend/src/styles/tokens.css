@@ -622,3 +622,37 @@
 .dark textarea::placeholder {
   color: var(--cdh-text-tertiary);
 }
+
+/* ==========================================================================
+   Animations Centre de Notifications (rare-ui Bell Ring + Badge Pop)
+   ========================================================================== */
+@keyframes cdh-bell-ring {
+  0% { transform: rotate(0deg); }
+  18% { transform: rotate(15deg); }
+  36% { transform: rotate(-13deg); }
+  54% { transform: rotate(9deg); }
+  72% { transform: rotate(-5deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes cdh-badge-pop {
+  0% { transform: scale(0.55); opacity: 0.6; }
+  65% { transform: scale(1.16); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.cdh-bell-ringing svg {
+  transform-origin: top center;
+  animation: cdh-bell-ring 520ms var(--cdh-ease-spring);
+}
+
+.cdh-badge-pop {
+  animation: cdh-badge-pop 240ms var(--cdh-ease-spring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cdh-bell-ringing svg,
+  .cdh-badge-pop {
+    animation: none;
+  }
+}

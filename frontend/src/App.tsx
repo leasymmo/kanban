@@ -41,10 +41,13 @@ import {
 import {
   adaptQuestionFiltersForCreatedQuestion,
   adaptTaskFiltersForBatch,
+  adaptTaskFiltersForCreatedTasks,
 } from './utils/createdFilterAdapt';
+import { AppNotification, useNotifications } from './hooks/useNotifications';
 import { useCreatedBatchFocus, useCreatedBatchState } from './hooks/useCreatedBatchFocus';
 import { installModalInputHorizontalSwipe } from './utils/mobileInputPan';
 import { Navbar } from './components/Navbar';
+import { NotificationCenter } from './components/NotificationCenter';
 import { TasksTab } from './components/TasksTab';
 import { CrystalControlDock } from './components/dock/CrystalControlDock';
 import { DOCK_TAB_ORDER, usePrismTabStage } from './components/dock/dockMotion';
@@ -263,6 +266,13 @@ export const App: React.FC = () => {
     onError: showErrorToast,
   });
 
+  const notificationsFeed = useNotifications({
+    currentUser,
+    allUsers,
+    currentSprintId,
+    enabled: !isLoading && !apiError && !!currentUser && !!currentSprintId,
+  });
+
   // Refs vers les stores paginés et filtres afin de garder des callbacks de cycle de vie strictement stables
   const taskFiltersRef = useRef(taskFilters);
   taskFiltersRef.current = taskFilters;
@@ -272,6 +282,8 @@ export const App: React.FC = () => {
   paginatedQuestionsRef.current = paginatedQuestions;
   const meetingDataRef = useRef(meetingData);
   meetingDataRef.current = meetingData;
+  const notificationsFeedRef = useRef(notificationsFeed);
+  notificationsFeedRef.current = notificationsFeed;
 
   const buildCurrentTaskCriteria = useCallback(
     (sprintId: number, userId: number | null): TaskQueryCriteria => {
@@ -388,7 +400,10 @@ export const App: React.FC = () => {
         paginatedTasksRef.current.markStale();
       },
       refreshFacets: () => paginatedTasksRef.current.refreshFacetsSilently(),
-      refreshSummary: () => meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined),
+      refreshSummary: () => {
+        notificationsFeedRef.current.refresh();
+        return meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined);
+      },
       onCreatedBatch: (batch) => {
         if (activeTabRef.current === 'tasks') {
           adaptTaskFiltersForBatch(
@@ -454,7 +469,10 @@ export const App: React.FC = () => {
         meetingDataRef.current.removeMeetingQuestion(qId);
       },
       refreshFacets: () => paginatedQuestionsRef.current.refreshFacetsSilently(),
-      refreshSummary: () => meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined),
+      refreshSummary: () => {
+        notificationsFeedRef.current.refresh();
+        return meetingDataRef.current.refreshSummary(currentSprintIdRef.current ?? undefined);
+      },
       onCreatedQuestion: (created) => {
         if (activeTabRef.current === 'questions') {
           adaptQuestionFiltersForCreatedQuestion(
@@ -1040,6 +1058,80 @@ export const App: React.FC = () => {
     setIsTaskModalOpen(true);
   }, []);
 
+  const handleSelectNotification = useCallback(
+    (notification: AppNotification) => {
+      if (notification.type === 'task' && notification.task) {
+        const latestTask = taskStoreAdapter.findTask(notification.entityId) ?? notification.task;
+        if (latestTask.status === 'pending') {
+          if (activeTabRef.current !== 'meeting') {
+            handleChangeTab('meeting');
+          }
+          if (!isReadOnly && latestTask.can_edit) {
+            setVoiceQuickTaskDraft(null);
+            setEditingPendingTask(latestTask);
+            setIsMeetingQuickModalOpen(true);
+          } else {
+            scheduleTaskMotionFeedback({
+              taskId: latestTask.id,
+              tone: 'accent',
+              mode: 'appear',
+            });
+          }
+          return;
+        }
+
+        adaptTaskFiltersForCreatedTasks(
+          [latestTask],
+          taskFiltersRef.current,
+          currentUserRef.current,
+          taskFiltersRef.current
+        );
+        if (activeTabRef.current !== 'tasks') {
+          handleChangeTab('tasks');
+        }
+        if (!isReadOnly && latestTask.can_edit) {
+          handleEditTask(latestTask);
+        } else {
+          scheduleTaskMotionFeedback({
+            taskId: latestTask.id,
+            tone: 'accent',
+            mode: 'appear',
+          });
+        }
+        return;
+      }
+
+      if (notification.type === 'question' && notification.question) {
+        const latestQuestion =
+          questionStoreAdapter.findQuestion(notification.entityId) ?? notification.question;
+        adaptQuestionFiltersForCreatedQuestion(
+          latestQuestion,
+          paginatedQuestionsRef.current,
+          currentUserRef.current,
+          paginatedQuestionsRef.current
+        );
+        if (activeTabRef.current !== 'questions') {
+          handleChangeTab('questions');
+        }
+        setLastCreatedQuestionBatch({ ids: [latestQuestion.id], seq: Date.now() });
+      }
+    },
+    [handleChangeTab, handleEditTask, isReadOnly, questionStoreAdapter, setLastCreatedQuestionBatch, taskStoreAdapter]
+  );
+
+  const handleNotificationViewMyTasks = useCallback(() => {
+    taskFiltersRef.current.setTaskFilter('me');
+    if (activeTabRef.current !== 'tasks') {
+      handleChangeTab('tasks');
+    }
+  }, [handleChangeTab]);
+
+  const handleNotificationViewQuestions = useCallback(() => {
+    if (activeTabRef.current !== 'questions') {
+      handleChangeTab('questions');
+    }
+  }, [handleChangeTab]);
+
   const handleOpenCloseSprintModal = useCallback(() => {
     if (currentSprintIdRef.current) {
       meetingData.refreshSummary(currentSprintIdRef.current);
@@ -1178,6 +1270,22 @@ export const App: React.FC = () => {
         onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        notificationsSlot={
+          currentUser && currentSprintId ? (
+            <NotificationCenter
+              notifications={notificationsFeed.notifications}
+              unreadCount={notificationsFeed.unreadCount}
+              isLoading={notificationsFeed.isLoading}
+              bellRingTick={notificationsFeed.bellRingTick}
+              onMarkAsRead={notificationsFeed.markAsRead}
+              onMarkAllAsRead={notificationsFeed.markAllAsRead}
+              onRefresh={notificationsFeed.refresh}
+              onSelectNotification={handleSelectNotification}
+              onViewMyTasks={handleNotificationViewMyTasks}
+              onViewQuestions={handleNotificationViewQuestions}
+            />
+          ) : null
+        }
         theme={theme}
         onToggleTheme={toggleTheme}
       />
