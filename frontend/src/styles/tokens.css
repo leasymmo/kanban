@@ -66,6 +66,10 @@
   --cdh-info: #0055B3;
   --cdh-info-soft: rgba(0, 122, 255, 0.12);
 
+  /* --- Pastille multi-associés (+N) --- */
+  --cdh-avatar-extra-bg: #005EC4;
+  --cdh-avatar-extra-ink: #FFFFFF;
+
   /* --- Statuts Kanban --- */
   --cdh-status-todo-dot: #8E8E93;
   --cdh-status-progress-dot: #FF9500;
@@ -172,6 +176,10 @@
   --cdh-danger: #FF6961;
   --cdh-danger-accent: #FF453A;
   --cdh-danger-soft: rgba(255, 69, 58, 0.20);
+
+  /* --- Pastille multi-associés (+N) --- */
+  --cdh-avatar-extra-bg: #1A6EE8;
+  --cdh-avatar-extra-ink: #FFFFFF;
 
   --cdh-info: #64D2FF;
   --cdh-info-soft: rgba(10, 132, 255, 0.20);

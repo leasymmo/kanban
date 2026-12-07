@@ -144,7 +144,7 @@ export const AvatarStack: React.FC<AvatarStackProps> = ({
       ))}
       {extraCount > 0 && (
         <span
-          className={`inline-flex items-center justify-center rounded-full font-bold bg-slate-200 dark:bg-[#2E384D] text-[var(--cdh-text-primary)] shrink-0 tabular-nums ${ringClassName} ${EXTRA_SIZE_CLASS[size]}`}
+          className={`inline-flex items-center justify-center rounded-full font-bold bg-[var(--cdh-avatar-extra-bg)] text-[var(--cdh-avatar-extra-ink)] shrink-0 tabular-nums ${ringClassName} ${EXTRA_SIZE_CLASS[size]}`}
           title={assignees.slice(visibleCount).map((a) => a.name).join(', ')}
         >
           +{extraCount}
