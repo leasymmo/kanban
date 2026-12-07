@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Sprint, Task, User } from '../types';
 import { TaskViewMode } from '../utils/cookies';
+import { formatAssigneesSummary, getTaskAssignees } from '../utils/assignees';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { Avatar } from './ui';
 
@@ -375,12 +376,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     });
 
     loadedTasks.forEach((task) => {
+      const assignees = getTaskAssignees(task, users);
+      const assigneeNames = assignees.map((a) => a.name).join(' ');
       items.push({
         id: `task-${task.id}`,
         group: 'Tâches du sprint',
         label: task.title,
-        hint: task.property_name || (task.assigned_to_name ? task.assigned_to_name : undefined),
-        keywords: `${task.title} ${task.property_name || ''} ${task.assigned_to_name || ''}`,
+        hint: task.property_name || (assignees.length > 0 ? formatAssigneesSummary(assignees) : undefined),
+        keywords: `${task.title} ${task.property_name || ''} ${assigneeNames}`,
         icon: <CheckSquare className="w-3.5 h-3.5 text-[var(--cdh-text-secondary)]" strokeWidth={2} />,
         onSelect: () => {
           onClose();

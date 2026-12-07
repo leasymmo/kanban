@@ -19,6 +19,7 @@ import { VoiceAssistantState, VoiceCaptureMode } from '../../hooks/useVoiceAssis
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { ensureWhiteTextContrast } from '../../utils/color';
 import { hasFinalDecision } from '../../utils/questions';
+import { getTaskAssigneeIds } from '../../utils/assignees';
 import { playSound } from '../../audio/soundSystem';
 import { AnimatedNumber, Avatar } from '../ui';
 import { useCrystalDockState } from './CrystalDockContext';
@@ -371,7 +372,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     } = meetingState;
 
     const activeSprintTasks = tasks.filter((t) => t.status !== 'pending');
-    const pendingAssigned = tasks.filter((t) => t.status === 'pending' && !!t.assigned_to);
+    const pendingAssigned = tasks.filter((t) => t.status === 'pending' && getTaskAssigneeIds(t).length > 0);
     const list: SatelliteAction[] = [];
 
     if (meetingStep === 'unassigned' && users.length > 0) {
@@ -404,11 +405,11 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       const summaryQuestions = meetingSummary?.per_user_questions?.[uKey];
       const badgeCount =
         meetingStep === 'retro'
-          ? summaryTasks?.active ?? activeSprintTasks.filter((t) => t.assigned_to === user.id).length
+          ? summaryTasks?.active ?? activeSprintTasks.filter((t) => getTaskAssigneeIds(t).includes(user.id)).length
           : meetingStep === 'questions'
             ? summaryQuestions?.undecided ??
               questions.filter((q) => q.user_id === user.id && !hasFinalDecision(q)).length
-            : summaryTasks?.pending ?? pendingAssigned.filter((t) => t.assigned_to === user.id).length;
+            : summaryTasks?.pending ?? pendingAssigned.filter((t) => getTaskAssigneeIds(t).includes(user.id)).length;
 
       const userColor = ensureWhiteTextContrast(user.avatar_color, '#4B5563');
 

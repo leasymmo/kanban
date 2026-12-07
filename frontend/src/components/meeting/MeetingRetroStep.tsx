@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { SprintMeetingSummary, Task, TaskGroupPage, TaskStatus, User } from '../../types';
 import { buildSubtaskTree, HierarchicalSubtask, isTaskOverdue, parseLocalDate } from '../../utils/subtasks';
+import { formatAssigneesSummary, getTaskAssigneeIds, getTaskAssignees } from '../../utils/assignees';
 import { BlurredIconSwap } from '../BlurredIconSwap';
-import { Badge, Button, PropertyPill, StatusIconPicker, TaskPriorityIcon, TaskStatusIcon } from '../ui';
+import { AvatarStack, Badge, Button, PropertyPill, StatusIconPicker, TaskPriorityIcon, TaskStatusIcon } from '../ui';
 import { MeetingSectionShell } from './MeetingSectionShell';
 import {
   CheckCircle2,
@@ -151,6 +152,20 @@ const RetroTaskCard: React.FC<RetroTaskCardProps> = React.memo(({
                 <PropertyPill name={t.property_name} color={t.property_color} />
               )}
 
+              {(() => {
+                const taskAssignees = getTaskAssignees(t);
+                if (taskAssignees.length <= 1) return null;
+                return (
+                  <span
+                    className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-[var(--cdh-surface-control)] text-[10.5px] font-semibold text-[var(--cdh-text-secondary)]"
+                    title={`Tâche partagée : ${taskAssignees.map((a) => a.name).join(', ')}`}
+                  >
+                    <AvatarStack assignees={taskAssignees} maxVisible={3} size="xs" />
+                    <span>{formatAssigneesSummary(taskAssignees)}</span>
+                  </span>
+                );
+              })()}
+
               {t.status === 'blocked' && (
                 <Badge variant="danger" pill>
                   Bloqué
@@ -295,18 +310,24 @@ export const MeetingRetroStep: React.FC<MeetingRetroStepProps> = ({
       unstarred: Task[];
     }>();
 
+    const seenTaskIds = new Set<number>();
     for (const t of activeSprintTasks) {
-      if (!t.assigned_to) continue;
-      let bucket = map.get(t.assigned_to);
-      if (!bucket) {
-        bucket = { total: 0, doneCount: 0, pendingCount: 0, starred: [], unstarred: [] };
-        map.set(t.assigned_to, bucket);
+      if (seenTaskIds.has(t.id)) continue;
+      seenTaskIds.add(t.id);
+      const assigneeIds = getTaskAssigneeIds(t);
+      if (assigneeIds.length === 0) continue;
+      for (const uid of assigneeIds) {
+        let bucket = map.get(uid);
+        if (!bucket) {
+          bucket = { total: 0, doneCount: 0, pendingCount: 0, starred: [], unstarred: [] };
+          map.set(uid, bucket);
+        }
+        bucket.total += 1;
+        if (t.status === 'done') bucket.doneCount += 1;
+        else bucket.pendingCount += 1;
+        if (t.is_starred) bucket.starred.push(t);
+        else bucket.unstarred.push(t);
       }
-      bucket.total += 1;
-      if (t.status === 'done') bucket.doneCount += 1;
-      else bucket.pendingCount += 1;
-      if (t.is_starred) bucket.starred.push(t);
-      else bucket.unstarred.push(t);
     }
 
     for (const bucket of map.values()) {

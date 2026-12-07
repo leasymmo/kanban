@@ -112,6 +112,17 @@ CREATE TABLE `sprint_tasks` (
   FOREIGN KEY (`deleted_by`) REFERENCES `users`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+/* 4c. Table d'association N-N SprintTasks <-> Associés (multi-responsables par sprint) */
+CREATE TABLE `sprint_task_assignees` (
+  `sprint_task_id` INT NOT NULL,
+  `user_id` INT NOT NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`sprint_task_id`, `user_id`),
+  INDEX `idx_sta_user_st` (`user_id`, `sprint_task_id`),
+  FOREIGN KEY (`sprint_task_id`) REFERENCES `sprint_tasks`(`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 /* 5. Sous-tâches (Checklist & hiérarchie récursive multi-niveaux) */
 CREATE TABLE `subtasks` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,

@@ -3,6 +3,7 @@ import { Task, User, Property, TaskPriority, TaskStatus, VoiceDraftPayload } fro
 import { useSubtaskTreeEditor } from '../hooks/useSubtaskTreeEditor';
 import { SubtaskTreeEditor } from './task-modal/SubtaskTreeEditor';
 import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
+import { getTaskAssigneeIds, getTaskAssignees, normalizeAssigneeIds } from '../utils/assignees';
 import { Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
 import { AlertCircle, ClipboardList, Mic, Sparkles, Zap } from 'lucide-react';
 
@@ -41,9 +42,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 }) => {
   const isEdit = !!task;
   const isAdmin = currentUser?.role === 'admin';
+  const canWrite = isAdmin || currentUser?.role === 'write';
   const assignableUsers = useMemo(
-    () => (isAdmin ? users : users.filter((u) => u.id === currentUser?.id)),
-    [isAdmin, users, currentUser?.id]
+    () => users.filter((u) => u.role !== 'read'),
+    [users]
   );
 
   const titleInputId = useId();
@@ -55,7 +57,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [propertyId, setPropertyId] = useState<number | ''>('');
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<number[]>([]);
-  const [assignedTo, setAssignedTo] = useState<number | ''>('');
+  const [assignedToIds, setAssignedToIds] = useState<number[]>([]);
   const [dueDate, setDueDate] = useState('');
   const [isStarred, setIsStarred] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -86,7 +88,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setPriority(task.priority);
       setPropertyId(task.property_id || '');
       setSelectedPropertyIds(task.property_id ? [task.property_id] : []);
-      setAssignedTo(task.assigned_to || currentUser?.id || assignableUsers[0]?.id || '');
+      const existingIds = getTaskAssigneeIds(task);
+      if (existingIds.length > 0) {
+        setAssignedToIds(existingIds);
+      } else if (currentUser?.id && assignableUsers.some((u) => u.id === currentUser.id)) {
+        setAssignedToIds([currentUser.id]);
+      } else {
+        setAssignedToIds(assignableUsers[0]?.id ? [assignableUsers[0].id] : []);
+      }
       setDueDate(task.due_date ? task.due_date.substring(0, 10) : '');
       setIsStarred(!!task.is_starred);
       initFromSubtasks(task.subtasks || []);
@@ -102,19 +111,30 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setSelectedPropertyIds(
         validPropIds.length > 0 ? validPropIds : initialPropertyId ? [initialPropertyId] : []
       );
+      const draftUserValid =
+        initialDraft.assigned_user_id &&
+        assignableUsers.some((u) => u.id === initialDraft.assigned_user_id)
+          ? initialDraft.assigned_user_id
+          : null;
+      const defaultSelfId = currentUser?.id && assignableUsers.some((u) => u.id === currentUser.id)
+        ? currentUser.id
+        : assignableUsers[0]?.id ?? null;
+
       if (isAdmin) {
-        if (
-          initialDraft.assigned_user_id &&
-          assignableUsers.some((u) => u.id === initialDraft.assigned_user_id)
-        ) {
-          setAssignedTo(initialDraft.assigned_user_id);
-        } else if (initialAssignedTo !== undefined) {
-          setAssignedTo(initialAssignedTo || '');
+        if (draftUserValid) {
+          setAssignedToIds([draftUserValid]);
+        } else if (initialAssignedTo) {
+          setAssignedToIds([initialAssignedTo]);
         } else {
-          setAssignedTo(currentUser?.id || assignableUsers[0]?.id || '');
+          setAssignedToIds(defaultSelfId ? [defaultSelfId] : []);
         }
       } else {
-        setAssignedTo(currentUser?.id || assignableUsers[0]?.id || '');
+        const targetExtra = draftUserValid || initialAssignedTo || null;
+        if (defaultSelfId && targetExtra && targetExtra !== defaultSelfId) {
+          setAssignedToIds([defaultSelfId, targetExtra]);
+        } else {
+          setAssignedToIds(defaultSelfId ? [defaultSelfId] : []);
+        }
       }
       setDueDate(initialDraft.due_date ? initialDraft.due_date.substring(0, 10) : '');
       setIsStarred(!!initialDraft.is_starred);
@@ -130,14 +150,20 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setPriority('medium');
       setPropertyId(initialPropertyId || '');
       setSelectedPropertyIds(initialPropertyId ? [initialPropertyId] : []);
+      const defaultSelfId = currentUser?.id && assignableUsers.some((u) => u.id === currentUser.id)
+        ? currentUser.id
+        : assignableUsers[0]?.id ?? null;
+
       if (isAdmin) {
-        if (initialAssignedTo !== undefined) {
-          setAssignedTo(initialAssignedTo || '');
+        if (initialAssignedTo) {
+          setAssignedToIds([initialAssignedTo]);
         } else {
-          setAssignedTo(currentUser?.id || assignableUsers[0]?.id || '');
+          setAssignedToIds(defaultSelfId ? [defaultSelfId] : []);
         }
+      } else if (defaultSelfId && initialAssignedTo && initialAssignedTo !== defaultSelfId) {
+        setAssignedToIds([defaultSelfId, initialAssignedTo]);
       } else {
-        setAssignedTo(currentUser?.id || assignableUsers[0]?.id || '');
+        setAssignedToIds(defaultSelfId ? [defaultSelfId] : []);
       }
       setDueDate('');
       setIsStarred(false);
@@ -179,16 +205,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       return;
     }
 
-    const effectiveAssignedTo = isAdmin
-      ? assignedTo !== ''
-        ? Number(assignedTo)
-        : null
-      : isEdit && task?.assigned_to
-      ? task.assigned_to
-      : currentUser?.id ?? null;
+    const effectiveAssigneeIds = normalizeAssigneeIds(assignedToIds);
 
-    if (!effectiveAssignedTo && (!isEdit || task?.status !== 'pending')) {
-      setError('Un associé responsable est obligatoire.');
+    if (effectiveAssigneeIds.length === 0 && (!isEdit || task?.status !== 'pending')) {
+      setError('Au moins un associé responsable est obligatoire.');
+      return;
+    }
+
+    if (!isAdmin && currentUser && effectiveAssigneeIds.length > 0 && !effectiveAssigneeIds.includes(currentUser.id)) {
+      setError('Vous devez rester associé(e) à la tâche pour y impliquer d’autres collègues.');
       return;
     }
 
@@ -202,7 +227,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         description: description.trim(),
         status,
         priority,
-        assigned_to: effectiveAssignedTo,
+        assigned_to: effectiveAssigneeIds[0] ?? null,
+        assigned_to_ids: effectiveAssigneeIds,
         due_date: dueDate || null,
         is_starred: isStarred ? 1 : 0,
         subtasks: flattenForSubmit(),
@@ -257,9 +283,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
       <TaskMetaBar
         users={assignableUsers}
-        assignedTo={assignedTo}
-        onChangeAssignee={setAssignedTo}
-        showAssignee={isAdmin}
+        assignedToIds={assignedToIds}
+        onChangeAssignees={setAssignedToIds}
+        showAssignee={canWrite}
+        assigneeEditable={canWrite && (!isEdit || !!task?.can_edit)}
+        allowUnassign={false}
+        currentUserId={currentUser?.id ?? null}
+        isAdmin={isAdmin}
+        fallbackAssignees={task ? getTaskAssignees(task, users) : undefined}
         status={status}
         onChangeStatus={setStatus}
         priority={priority}

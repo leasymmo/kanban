@@ -174,25 +174,38 @@ final class TaskQuerySpec
             $filter->addRawClause("st.status != 'pending'");
         }
 
-        // 2. Responsable(s)
+        // 2. Responsable(s) (N-N via sprint_task_assignees)
         $assignedOnly = QueryFilter::parseOptionalBool($params, 'assigned_only') === 1 || $isBoardScope;
         if ($assignedOnly) {
-            $filter->addRawClause('st.assigned_to IS NOT NULL');
+            $filter->addRawClause('EXISTS (SELECT 1 FROM sprint_task_assignees sta_req WHERE sta_req.sprint_task_id = st.id)');
         }
 
         if (!$omitAssignee) {
             $assigneeParsed = self::parseAssigneeParam($params, (int)($currentUser['id'] ?? 0));
             if ($assigneeParsed['mode'] === 'filter') {
-                if ($assignedOnly) {
-                    $filter->whereIntInOrNull('st.assigned_to', $assigneeParsed['ids'], false);
+                $ids = $assigneeParsed['ids'];
+                $includeNull = !$assignedOnly && $assigneeParsed['include_null'];
+                if (!empty($ids)) {
+                    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+                    $existsSql = "EXISTS (SELECT 1 FROM sprint_task_assignees sta_f WHERE sta_f.sprint_task_id = st.id AND sta_f.user_id IN ({$placeholders}))";
+                    if ($includeNull) {
+                        $filter->addRawClause(
+                            "({$existsSql} OR NOT EXISTS (SELECT 1 FROM sprint_task_assignees sta_null WHERE sta_null.sprint_task_id = st.id))",
+                            $ids
+                        );
+                    } else {
+                        $filter->addRawClause($existsSql, $ids);
+                    }
+                } elseif ($includeNull) {
+                    $filter->addRawClause('NOT EXISTS (SELECT 1 FROM sprint_task_assignees sta_null WHERE sta_null.sprint_task_id = st.id)');
                 } else {
-                    $filter->whereIntInOrNull('st.assigned_to', $assigneeParsed['ids'], $assigneeParsed['include_null']);
+                    $filter->markEmpty();
                 }
             } elseif ($assigneeParsed['mode'] === 'unassigned') {
                 if ($assignedOnly) {
                     $filter->markEmpty();
                 } else {
-                    $filter->addRawClause('st.assigned_to IS NULL');
+                    $filter->addRawClause('NOT EXISTS (SELECT 1 FROM sprint_task_assignees sta_u WHERE sta_u.sprint_task_id = st.id)');
                 }
             }
         }
@@ -342,7 +355,7 @@ final class TaskQuerySpec
             t.id, t.title, t.description, t.created_by,
             t.property_id, t.priority, t.due_date,
             t.created_at, t.updated_at,
-            st.sprint_id, st.status, st.assigned_to, st.position,
+            st.id AS sprint_task_id, st.sprint_id, st.status, st.assigned_to, st.position,
             st.is_unplanned, st.is_starred, st.is_new,
             st.deleted_at, st.deleted_by,
             p.name AS property_name, p.color AS property_color, p.code AS property_code,
@@ -423,6 +436,37 @@ final class TaskQuerySpec
         }
 
         $taskIds = array_values(array_unique(array_map(static fn(array $r): int => (int)$r['id'], $rows)));
+        $sprintTaskIds = array_values(array_unique(array_filter(
+            array_map(static fn(array $r): int => (int)($r['sprint_task_id'] ?? 0), $rows),
+            static fn(int $id): bool => $id > 0
+        )));
+
+        $assigneesMap = [];
+        if (!empty($sprintTaskIds)) {
+            $staPlaceholders = implode(',', array_fill(0, count($sprintTaskIds), '?'));
+            $stmtSta = $db->prepare("
+                SELECT sta.sprint_task_id, u.id, u.name, u.initials, u.avatar_color, u.avatar_url
+                FROM sprint_task_assignees sta
+                JOIN users u ON u.id = sta.user_id
+                WHERE sta.sprint_task_id IN ({$staPlaceholders})
+                ORDER BY u.name ASC, u.id ASC
+            ");
+            $stmtSta->execute($sprintTaskIds);
+            while ($staRow = $stmtSta->fetch(PDO::FETCH_ASSOC)) {
+                $stId = (int)$staRow['sprint_task_id'];
+                if (!isset($assigneesMap[$stId])) {
+                    $assigneesMap[$stId] = [];
+                }
+                $assigneesMap[$stId][] = [
+                    'id' => (int)$staRow['id'],
+                    'name' => (string)$staRow['name'],
+                    'initials' => (string)$staRow['initials'],
+                    'avatar_color' => (string)$staRow['avatar_color'],
+                    'avatar_url' => $staRow['avatar_url'] ?? null,
+                ];
+            }
+        }
+
         $subtasksMap = SubtaskStateHelper::fetchResolvedSubtasksForTasks(
             $db,
             $taskIds,
@@ -438,12 +482,47 @@ final class TaskQuerySpec
 
         foreach ($rows as &$task) {
             $taskId = (int)$task['id'];
+            $sprintTaskId = (int)($task['sprint_task_id'] ?? 0);
             $assignedTo = $task['assigned_to'] !== null ? (int)$task['assigned_to'] : null;
             $createdBy = (int)$task['created_by'];
 
+            $assignees = $assigneesMap[$sprintTaskId] ?? [];
+            if ($assignedTo !== null && !empty($assignees)) {
+                usort($assignees, static function (array $a, array $b) use ($assignedTo): int {
+                    if ($a['id'] === $assignedTo && $b['id'] !== $assignedTo) {
+                        return -1;
+                    }
+                    if ($b['id'] === $assignedTo && $a['id'] !== $assignedTo) {
+                        return 1;
+                    }
+                    return 0;
+                });
+            } elseif ($assignedTo !== null && empty($assignees) && !empty($task['assigned_to_name'])) {
+                $assignees = [[
+                    'id' => $assignedTo,
+                    'name' => (string)$task['assigned_to_name'],
+                    'initials' => (string)($task['assigned_to_initials'] ?? ''),
+                    'avatar_color' => (string)($task['assigned_to_color'] ?? '#2D6A4F'),
+                    'avatar_url' => $task['assigned_to_avatar_url'] ?? null,
+                ]];
+            }
+            $assigneeIds = array_values(array_map(static fn(array $a): int => (int)$a['id'], $assignees));
+
+            if ($assignedTo === null && !empty($assignees)) {
+                $primary = $assignees[0];
+                $assignedTo = $primary['id'];
+                $task['assigned_to_name'] = $primary['name'];
+                $task['assigned_to_initials'] = $primary['initials'];
+                $task['assigned_to_color'] = $primary['avatar_color'];
+                $task['assigned_to_avatar_url'] = $primary['avatar_url'];
+            }
+
+            unset($task['sprint_task_id']);
             $task['id'] = $taskId;
             $task['sprint_id'] = (int)$task['sprint_id'];
             $task['assigned_to'] = $assignedTo;
+            $task['assigned_to_ids'] = $assigneeIds;
+            $task['assignees'] = $assignees;
             $task['created_by'] = $createdBy;
             $task['property_id'] = $task['property_id'] !== null ? (int)$task['property_id'] : null;
             $task['position'] = (int)$task['position'];
@@ -455,13 +534,13 @@ final class TaskQuerySpec
             $task['deleted_by_name'] = $task['deleted_by_name'] ?? null;
             $task['subtasks'] = $subtasksMap[$taskId] ?? [];
 
-            $isOwner = ($assignedTo !== null && $assignedTo === $currentUserId)
-                || ($assignedTo === null && $createdBy === $currentUserId);
+            $isOwner = in_array($currentUserId, $assigneeIds, true)
+                || (empty($assigneeIds) && $createdBy === $currentUserId);
             $canModify = $isAdmin || (!$isSprintClosed && $isWrite && $isOwner);
 
             $task['can_edit'] = $canModify;
             $task['can_delete'] = $canModify;
-            $task['can_assign'] = $isAdmin;
+            $task['can_assign'] = $canModify;
             $task['can_star'] = $canModify && ($task['status'] !== 'pending') && empty($task['deleted_at']);
         }
         unset($task);
@@ -494,7 +573,7 @@ final class TaskQuerySpec
             SELECT t.id, t.title, t.description, t.created_by,
                    t.property_id, t.priority, t.due_date,
                    t.created_at, t.updated_at,
-                   st.sprint_id, st.status, st.assigned_to, st.position,
+                   st.id AS sprint_task_id, st.sprint_id, st.status, st.assigned_to, st.position,
                    st.is_unplanned, st.is_starred, st.is_new,
                    st.deleted_at, st.deleted_by,
                    p.name AS property_name, p.color AS property_color, p.code AS property_code,
@@ -592,25 +671,36 @@ final class TaskQuerySpec
         $byUser = [];
 
         if (!$facetAssigneeFilter->isEmptyResult()) {
-            $sqlAss = "
-                SELECT st.assigned_to, COUNT(*) AS cnt
+            $sqlAssTotals = "
+                SELECT COUNT(*) AS total_cnt,
+                       SUM(CASE WHEN NOT EXISTS (
+                           SELECT 1 FROM sprint_task_assignees sta_u WHERE sta_u.sprint_task_id = st.id
+                       ) THEN 1 ELSE 0 END) AS unassigned_cnt
                 FROM {$baseFrom}
                 WHERE {$facetAssigneeFilter->getWhereSql()}
-                GROUP BY st.assigned_to
             ";
-            $stmtAss = $db->prepare($sqlAss);
-            self::bindArray($stmtAss, $facetAssigneeFilter->getBindings());
-            $stmtAss->execute();
+            $stmtAssTotals = $db->prepare($sqlAssTotals);
+            self::bindArray($stmtAssTotals, $facetAssigneeFilter->getBindings());
+            $stmtAssTotals->execute();
+            if ($totRow = $stmtAssTotals->fetch(PDO::FETCH_ASSOC)) {
+                $assigneeAll = (int)$totRow['total_cnt'];
+                $assigneeUnassigned = (int)$totRow['unassigned_cnt'];
+            }
 
-            while ($row = $stmtAss->fetch(PDO::FETCH_ASSOC)) {
-                $cnt = (int)$row['cnt'];
-                $assigneeAll += $cnt;
-                if ($row['assigned_to'] === null) {
-                    $assigneeUnassigned += $cnt;
-                } else {
-                    $uidKey = (string)((int)$row['assigned_to']);
-                    $byUser[$uidKey] = ($byUser[$uidKey] ?? 0) + $cnt;
-                }
+            $sqlAssUsers = "
+                SELECT sta.user_id, COUNT(DISTINCT st.id) AS cnt
+                FROM {$baseFrom}
+                JOIN sprint_task_assignees sta ON sta.sprint_task_id = st.id
+                WHERE {$facetAssigneeFilter->getWhereSql()}
+                GROUP BY sta.user_id
+            ";
+            $stmtAssUsers = $db->prepare($sqlAssUsers);
+            self::bindArray($stmtAssUsers, $facetAssigneeFilter->getBindings());
+            $stmtAssUsers->execute();
+
+            while ($row = $stmtAssUsers->fetch(PDO::FETCH_ASSOC)) {
+                $uidKey = (string)((int)$row['user_id']);
+                $byUser[$uidKey] = (int)$row['cnt'];
             }
         }
 

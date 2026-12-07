@@ -276,6 +276,28 @@ class UserController {
             $db->prepare("UPDATE tasks SET created_by = ? WHERE created_by = ?")->execute([$currentUser['id'], $id]);
             $db->prepare("UPDATE questions SET created_by = ? WHERE created_by = ?")->execute([$currentUser['id'], $id]);
 
+            // Promouvoir un éventuel co-associé restant sur sprint_tasks.assigned_to avant suppression en cascade
+            $stmtAffectedSt = $db->prepare("SELECT id FROM sprint_tasks WHERE assigned_to = ?");
+            $stmtAffectedSt->execute([$id]);
+            $affectedStIds = $stmtAffectedSt->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($affectedStIds)) {
+                $stmtNextAssignee = $db->prepare("
+                    SELECT user_id
+                    FROM sprint_task_assignees
+                    WHERE sprint_task_id = ? AND user_id != ?
+                    ORDER BY user_id ASC
+                    LIMIT 1
+                ");
+                $stmtPromoteAssignee = $db->prepare("UPDATE sprint_tasks SET assigned_to = ? WHERE id = ?");
+                foreach ($affectedStIds as $stId) {
+                    $stmtNextAssignee->execute([(int)$stId, $id]);
+                    $nextUid = $stmtNextAssignee->fetchColumn();
+                    if ($nextUid !== false && $nextUid !== null) {
+                        $stmtPromoteAssignee->execute([(int)$nextUid, (int)$stId]);
+                    }
+                }
+            }
+
             // Nettoyer les sessions
             $db->prepare("DELETE FROM user_sessions WHERE user_id = ?")->execute([$id]);
 

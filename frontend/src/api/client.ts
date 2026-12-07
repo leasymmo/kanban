@@ -337,6 +337,7 @@ export const api = {
   // Tasks
   async createTask(data: Partial<Task> & {
     sprint_id: number;
+    assigned_to_ids?: number[];
     property_ids?: (number | null)[];
     created_from?: 'tasks' | 'meeting' | 'meeting_pending';
     pending_for_next_sprint?: boolean;
@@ -357,7 +358,7 @@ export const api = {
     });
   },
 
-  async updateTask(id: number, data: Partial<Task> & { subtasks?: any[] }) {
+  async updateTask(id: number, data: Partial<Task> & { assigned_to_ids?: number[]; subtasks?: any[] }) {
     return request<{ success: boolean; message: string; task?: Task; data?: Task }>(`/tasks/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data)
@@ -410,10 +411,19 @@ export const api = {
     });
   },
 
-  async requeueDeletedTask(id: number, assignedTo: number | null, sprintId?: number) {
+  async requeueDeletedTask(id: number, assignedToOrIds: number | number[] | null, sprintId?: number) {
+    const ids = Array.isArray(assignedToOrIds)
+      ? assignedToOrIds
+      : assignedToOrIds != null
+      ? [assignedToOrIds]
+      : [];
     return request<{ success: boolean; task?: Task; data?: Task; message: string }>(`/tasks/${id}/requeue`, {
       method: 'POST',
-      body: JSON.stringify({ assigned_to: assignedTo, sprint_id: sprintId })
+      body: JSON.stringify({
+        assigned_to: ids[0] ?? null,
+        assigned_to_ids: ids,
+        sprint_id: sprintId,
+      })
     });
   },
 

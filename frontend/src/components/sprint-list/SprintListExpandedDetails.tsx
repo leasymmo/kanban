@@ -2,6 +2,7 @@ import React, { useCallback, useMemo } from 'react';
 import { CheckSquare, Clock, Edit3, Trash2 } from 'lucide-react';
 import { Task, TaskPriority, TaskStatus, User } from '../../types';
 import { buildSubtaskTree, calculateSubtaskStats } from '../../utils/subtasks';
+import { getTaskAssigneeIds, getTaskAssignees } from '../../utils/assignees';
 import { formatShortDate } from '../../utils/taskSort';
 import { ProgressBar, TaskMetaBar, TaskSubtaskTree } from '../ui';
 
@@ -9,6 +10,7 @@ interface SprintListExpandedDetailsProps {
   task: Task;
   isMobile: boolean;
   isAdmin: boolean;
+  currentUserId?: number | null;
   isReadOnly: boolean;
   assignableUsers: User[];
   onEditTask: (task: Task) => void;
@@ -16,7 +18,7 @@ interface SprintListExpandedDetailsProps {
   onToggleSubtask: (subtaskId: number) => void;
   onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus: (taskId: number, newStatus: TaskStatus) => void;
-  onAssignTask?: (taskId: number, userId: number | null) => void;
+  onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
   onToggleStar?: (taskId: number) => void;
 }
@@ -29,6 +31,7 @@ export const SprintListExpandedDetails: React.FC<SprintListExpandedDetailsProps>
     task,
     isMobile,
     isAdmin,
+    currentUserId = null,
     isReadOnly,
     assignableUsers,
     onEditTask,
@@ -53,18 +56,14 @@ export const SprintListExpandedDetails: React.FC<SprintListExpandedDetailsProps>
       [total, task.subtasks]
     );
 
-    const fallbackAssignee = useMemo(
-      () => ({
-        name: task.assigned_to_name,
-        initials: task.assigned_to_initials,
-        color: task.assigned_to_color,
-        avatarUrl: task.assigned_to_avatar_url,
-      }),
-      [task.assigned_to_name, task.assigned_to_initials, task.assigned_to_color, task.assigned_to_avatar_url]
+    const taskAssigneeIds = useMemo(() => getTaskAssigneeIds(task), [task]);
+    const taskAssignees = useMemo(
+      () => getTaskAssignees(task, assignableUsers),
+      [task, assignableUsers]
     );
 
-    const handleChangeAssignee = useCallback(
-      (userId: number | '') => onAssignTask?.(task.id, userId === '' ? null : userId),
+    const handleChangeAssignees = useCallback(
+      (userIds: number[]) => onAssignTask?.(task.id, userIds),
       [onAssignTask, task.id]
     );
     const handleChangeStatus = useCallback(
@@ -154,12 +153,14 @@ export const SprintListExpandedDetails: React.FC<SprintListExpandedDetailsProps>
           <TaskMetaBar
             size={isMobile ? 'md' : 'sm'}
             users={assignableUsers}
-            assignedTo={task.assigned_to ?? ''}
-            onChangeAssignee={handleChangeAssignee}
+            assignedToIds={taskAssigneeIds}
+            onChangeAssignees={handleChangeAssignees}
             showAssignee={true}
-            assigneeEditable={isAdmin && canModify && !!onAssignTask}
-            allowUnassign={true}
-            fallbackAssignee={fallbackAssignee}
+            assigneeEditable={canModify && !!onAssignTask}
+            allowUnassign={false}
+            currentUserId={currentUserId}
+            isAdmin={isAdmin}
+            fallbackAssignees={taskAssignees}
             status={task.status === 'pending' ? 'todo' : task.status}
             onChangeStatus={handleChangeStatus}
             priority={task.priority || 'medium'}

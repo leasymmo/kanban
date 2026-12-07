@@ -57,13 +57,15 @@ class SprintController {
         $perUserTasks = [];
 
         $stmtTasksAgg = $db->prepare("
-            SELECT st.assigned_to,
+            SELECT CASE WHEN EXISTS (
+                       SELECT 1 FROM sprint_task_assignees sta_has WHERE sta_has.sprint_task_id = st.id
+                   ) OR st.assigned_to IS NOT NULL THEN 1 ELSE 0 END AS is_assigned,
                    st.status,
                    CASE WHEN st.deleted_at IS NOT NULL THEN 1 ELSE 0 END AS is_deleted,
                    COUNT(*) AS cnt
             FROM sprint_tasks st
             WHERE st.sprint_id = ?
-            GROUP BY st.assigned_to, st.status, is_deleted
+            GROUP BY is_assigned, st.status, is_deleted
         ");
         $stmtTasksAgg->execute([$sprintId]);
 
@@ -74,15 +76,15 @@ class SprintController {
                 continue;
             }
             $status = (string)$row['status'];
-            $uid = $row['assigned_to'] !== null ? (int)$row['assigned_to'] : null;
+            $isAssigned = ((int)$row['is_assigned'] === 1);
 
             if ($status === 'pending') {
-                if ($uid !== null) {
+                if ($isAssigned) {
                     $pendingAssignedCount += $cnt;
                 } else {
                     $pendingUnassignedCount += $cnt;
                 }
-            } elseif ($uid !== null) {
+            } elseif ($isAssigned) {
                 $activeTotal += $cnt;
                 if ($status === 'done') {
                     $doneCount += $cnt;
@@ -90,19 +92,33 @@ class SprintController {
                     $carryOverCount += $cnt;
                 }
             }
+        }
 
-            if ($uid !== null) {
-                $ukey = (string)$uid;
-                if (!isset($perUserTasks[$ukey])) {
-                    $perUserTasks[$ukey] = ['active' => 0, 'done' => 0, 'pending' => 0];
-                }
-                if ($status === 'pending') {
-                    $perUserTasks[$ukey]['pending'] += $cnt;
-                } else {
-                    $perUserTasks[$ukey]['active'] += $cnt;
-                    if ($status === 'done') {
-                        $perUserTasks[$ukey]['done'] += $cnt;
-                    }
+        $stmtPerUserTasks = $db->prepare("
+            SELECT sta.user_id,
+                   st.status,
+                   COUNT(*) AS cnt
+            FROM sprint_tasks st
+            JOIN sprint_task_assignees sta ON sta.sprint_task_id = st.id
+            WHERE st.sprint_id = ? AND st.deleted_at IS NULL
+            GROUP BY sta.user_id, st.status
+        ");
+        $stmtPerUserTasks->execute([$sprintId]);
+
+        while ($row = $stmtPerUserTasks->fetch(PDO::FETCH_ASSOC)) {
+            $uid = (int)$row['user_id'];
+            $status = (string)$row['status'];
+            $cnt = (int)$row['cnt'];
+            $ukey = (string)$uid;
+            if (!isset($perUserTasks[$ukey])) {
+                $perUserTasks[$ukey] = ['active' => 0, 'done' => 0, 'pending' => 0];
+            }
+            if ($status === 'pending') {
+                $perUserTasks[$ukey]['pending'] += $cnt;
+            } else {
+                $perUserTasks[$ukey]['active'] += $cnt;
+                if ($status === 'done') {
+                    $perUserTasks[$ukey]['done'] += $cnt;
                 }
             }
         }
@@ -421,6 +437,35 @@ class SprintController {
                 )
             ");
 
+            $stmtLinkAssignee = $db->prepare("
+                INSERT INTO sprint_task_assignees (sprint_task_id, user_id)
+                VALUES (?, ?)
+            ");
+
+            // Charger en batch les multi-associés des sprint_tasks à reporter
+            $oldAssigneesMap = [];
+            $oldSprintTaskIds = array_values(array_unique(array_map(fn($r) => (int)$r['sprint_task_id'], $pendingTasks)));
+            if (!empty($oldSprintTaskIds)) {
+                $stInClause = implode(',', array_fill(0, count($oldSprintTaskIds), '?'));
+                $stmtOldAssignees = $db->prepare("
+                    SELECT sprint_task_id, user_id
+                    FROM sprint_task_assignees
+                    WHERE sprint_task_id IN ($stInClause)
+                    ORDER BY user_id ASC
+                ");
+                $stmtOldAssignees->execute($oldSprintTaskIds);
+                while ($rowAss = $stmtOldAssignees->fetch(PDO::FETCH_ASSOC)) {
+                    $oldStId = (int)$rowAss['sprint_task_id'];
+                    if (!isset($oldAssigneesMap[$oldStId])) {
+                        $oldAssigneesMap[$oldStId] = [];
+                    }
+                    $uid = (int)$rowAss['user_id'];
+                    if (!in_array($uid, $oldAssigneesMap[$oldStId], true)) {
+                        $oldAssigneesMap[$oldStId][] = $uid;
+                    }
+                }
+            }
+
             // Compter les sous-tâches en une seule requête groupée au lieu de N requêtes
             $subtaskCounts = [];
             $pendingTaskIds = array_values(array_unique(array_map(fn($r) => (int)$r['task_id'], $pendingTasks)));
@@ -440,28 +485,46 @@ class SprintController {
 
             $pos = 1;
             foreach ($pendingTasks as $oldSprintTask) {
+                $oldSprintTaskId = (int)$oldSprintTask['sprint_task_id'];
                 $wasPending = ($oldSprintTask['status'] === 'pending');
                 $assignedTo = $oldSprintTask['assigned_to'] !== null ? (int)$oldSprintTask['assigned_to'] : null;
                 $taskId = (int)$oldSprintTask['task_id'];
 
-                if ($wasPending && $assignedTo === null) {
+                $taskAssigneeIds = $oldAssigneesMap[$oldSprintTaskId] ?? [];
+                if ($assignedTo !== null) {
+                    if (in_array($assignedTo, $taskAssigneeIds, true)) {
+                        $taskAssigneeIds = array_values(array_merge(
+                            [$assignedTo],
+                            array_filter($taskAssigneeIds, static fn(int $uid): bool => $uid !== $assignedTo)
+                        ));
+                    } elseif (empty($taskAssigneeIds)) {
+                        $taskAssigneeIds = [$assignedTo];
+                    }
+                }
+                $primaryAssignedTo = $taskAssigneeIds[0] ?? $assignedTo;
+
+                if ($wasPending && empty($taskAssigneeIds)) {
                     // Tâche pending non attribuée : déplacée sur le nouveau sprint (même ligne sprint_tasks, reste 'pending', sans is_new)
                     $stmtMoveUnassignedPending->execute([
                         $newSprintId,
                         $pos++,
-                        (int)$oldSprintTask['sprint_task_id']
+                        $oldSprintTaskId
                     ]);
                     $unassignedPendingMoved++;
-                } else if ($wasPending && $assignedTo !== null) {
+                } else if ($wasPending && !empty($taskAssigneeIds)) {
                     // Tâche pending attribuée : passe sur le nouveau sprint en 'todo' avec le tag 'Nouveau'
                     $stmtLinkTask->execute([
                         $newSprintId,
                         $taskId,
                         'todo',
-                        $assignedTo,
+                        $primaryAssignedTo,
                         $pos++,
                         1
                     ]);
+                    $newSprintTaskId = (int)$db->lastInsertId();
+                    foreach ($taskAssigneeIds as $uid) {
+                        $stmtLinkAssignee->execute([$newSprintTaskId, $uid]);
+                    }
                     $meetingTasksActivated++;
                 } else {
                     // Tâche active non terminée : reportée avec son statut exact
@@ -469,10 +532,14 @@ class SprintController {
                         $newSprintId,
                         $taskId,
                         $oldSprintTask['status'],
-                        $assignedTo,
+                        $primaryAssignedTo,
                         $pos++,
                         0
                     ]);
+                    $newSprintTaskId = (int)$db->lastInsertId();
+                    foreach ($taskAssigneeIds as $uid) {
+                        $stmtLinkAssignee->execute([$newSprintTaskId, $uid]);
+                    }
                     $rolledOverTasksCount++;
                 }
 

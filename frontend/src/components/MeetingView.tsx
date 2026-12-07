@@ -10,6 +10,7 @@ import {
   User,
 } from '../types';
 import { useCrystalDockMeetingSync } from './dock/CrystalDockContext';
+import { getTaskAssigneeIds } from '../utils/assignees';
 import { MeetingHeader, MeetingStepId } from './meeting/MeetingHeader';
 import { MeetingRetroStep } from './meeting/MeetingRetroStep';
 import { MeetingQuestionsStep } from './meeting/MeetingQuestionsStep';
@@ -38,10 +39,10 @@ interface MeetingViewProps {
   currentUser: User | null;
   onOpenCloseSprintModal: () => void;
   onUpdateTaskStatus: (taskId: number, status: TaskStatus) => void;
-  onAssignTask: (taskId: number, userId: number | null) => void;
+  onAssignTask: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onDeleteTask?: (taskId: number) => void;
   onRestoreDeletedTask?: (taskId: number) => Promise<void> | void;
-  onRequeueDeletedTask?: (taskId: number, userId: number | null) => Promise<void> | void;
+  onRequeueDeletedTask?: (taskId: number, userIdOrIds: number | number[] | null) => Promise<void> | void;
   onToggleSubtask: (subtaskId: number) => void;
   onSetQuestionDecision?: (questionId: number, finalAnswer: string) => Promise<void>;
   onEditTask: (task: Task) => void;
@@ -235,7 +236,7 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
 
     for (const t of tasks) {
       if (t.status === 'pending') {
-        if (t.assigned_to) pendingAs.push(t);
+        if (getTaskAssigneeIds(t).length > 0) pendingAs.push(t);
         else pendingUn.push(t);
       } else {
         active.push(t);
@@ -522,6 +523,7 @@ export const MeetingView: React.FC<MeetingViewProps> = ({
             isLoadingMoreSoftDeleted={isLoadingMoreSoftDeleted}
             onLoadMoreSoftDeleted={onLoadMoreSoftDeleted}
             isAdmin={isAdmin}
+            currentUserId={currentUser?.id ?? null}
             isReadOnly={isReadOnly}
             onAssignTask={onAssignTask}
             onEditPendingTask={onAddNewTask}

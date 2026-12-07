@@ -43,7 +43,7 @@ interface SprintListBoardProps {
   onToggleSubtask: (subtaskId: number) => void;
   onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus: (taskId: number, newStatus: TaskStatus) => void;
-  onAssignTask?: (taskId: number, userId: number | null) => void;
+  onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
   onToggleStar?: (taskId: number) => void;
   onAddNewTask: () => void;
@@ -376,6 +376,7 @@ export const SprintListBoard: React.FC<SprintListBoardProps> = ({
                 activeColumns={activeColumns}
                 desktopGridTemplate={desktopGridTemplate}
                 isAdmin={isAdmin}
+                currentUserId={currentUser?.id ?? null}
                 isReadOnly={isReadOnly}
                 assignableUsers={assignableUsers}
                 onToggleExpand={handleToggleExpand}

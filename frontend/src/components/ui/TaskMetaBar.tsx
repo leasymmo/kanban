@@ -1,9 +1,10 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Star, UserPlus } from 'lucide-react';
-import { TaskPriority, TaskStatus, User } from '../../types';
+import { Check, Lock, Star, UserPlus } from 'lucide-react';
+import { TaskAssignee, TaskPriority, TaskStatus, User } from '../../types';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
-import { Avatar } from './Avatar';
+import { formatAssigneesSummary, normalizeAssigneeIds } from '../../utils/assignees';
+import { Avatar, AvatarStack } from './Avatar';
 import { DatePicker } from './DatePicker';
 import { StatusIconPicker } from './StatusIconPicker';
 import {
@@ -15,17 +16,22 @@ type ActivePopover = 'assignee' | 'priority' | null;
 
 export interface TaskMetaBarProps {
   users: User[];
-  assignedTo: number | '';
-  onChangeAssignee: (userId: number | '') => void;
+  assignedTo?: number | '';
+  assignedToIds?: number[];
+  onChangeAssignee?: (userId: number | '') => void;
+  onChangeAssignees?: (userIds: number[]) => void;
   showAssignee?: boolean;
   assigneeEditable?: boolean;
   allowUnassign?: boolean;
+  currentUserId?: number | null;
+  isAdmin?: boolean;
   fallbackAssignee?: {
     name?: string | null;
     initials?: string | null;
     color?: string | null;
     avatarUrl?: string | null;
   };
+  fallbackAssignees?: TaskAssignee[];
   status: TaskStatus;
   onChangeStatus: (status: TaskStatus) => void;
   showStatus?: boolean;
@@ -44,17 +50,22 @@ export interface TaskMetaBarProps {
 
 /**
  * Barre d'icônes unifiée Apple Liquid Glass pour piloter les métadonnées d'une tâche
- * (Responsable, Statut, Priorité, Échéance et mise en avant étoile optionnelle)
+ * (Responsable(s) en pile d'avatars interactive, Statut, Priorité, Échéance et étoile)
  * utilisée dans les footers de modale et de carte de tâche.
  */
 export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
   users,
-  assignedTo,
+  assignedTo = '',
+  assignedToIds,
   onChangeAssignee,
+  onChangeAssignees,
   showAssignee = true,
   assigneeEditable = true,
   allowUnassign = false,
+  currentUserId = null,
+  isAdmin = true,
   fallbackAssignee,
+  fallbackAssignees,
   status,
   onChangeStatus,
   showStatus = true,
@@ -77,76 +88,188 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
   const popoverRef = useRef<HTMLDivElement>(null);
   const handleClose = useCallback(() => setOpenMenu(null), []);
 
+  const isMultiMode = typeof onChangeAssignees === 'function';
+
   const popoverStyle = useAnchoredPopover({
     isOpen: openMenu !== null,
     onClose: handleClose,
     triggerRef: activeTriggerRef,
     popoverRef,
-    width: 220,
+    width: openMenu === 'assignee' && isMultiMode ? 248 : 220,
     preferredPlacement: 'above',
-    minSpaceNeeded: 200,
+    minSpaceNeeded: 210,
     gap: 8,
     viewportPadding: 8,
   });
 
-  const selectedUser = users.find((u) => u.id === assignedTo) || null;
-  const resolvedAssignee = selectedUser
-    ? {
-        name: selectedUser.name,
-        initials: selectedUser.initials,
-        color: selectedUser.avatar_color,
-        avatarUrl: selectedUser.avatar_url,
+  const selectedIds = useMemo(() => {
+    if (Array.isArray(assignedToIds)) {
+      return normalizeAssigneeIds(assignedToIds);
+    }
+    return typeof assignedTo === 'number' && assignedTo > 0 ? [assignedTo] : [];
+  }, [assignedToIds, assignedTo]);
+
+  const resolvedAssignees = useMemo<TaskAssignee[]>(() => {
+    if (selectedIds.length === 0) {
+      return [];
+    }
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    const fallbackMap = new Map((fallbackAssignees || []).map((a) => [a.id, a]));
+    const list: TaskAssignee[] = [];
+    for (const uid of selectedIds) {
+      const u = userMap.get(uid);
+      if (u) {
+        list.push({
+          id: u.id,
+          name: u.name,
+          initials: u.initials,
+          avatar_color: u.avatar_color,
+          avatar_url: u.avatar_url ?? null,
+        });
+        continue;
       }
-    : assignedTo && fallbackAssignee?.initials
-      ? {
+      const fb = fallbackMap.get(uid);
+      if (fb) {
+        list.push(fb);
+        continue;
+      }
+      if (uid === selectedIds[0] && fallbackAssignee?.initials) {
+        list.push({
+          id: uid,
           name: fallbackAssignee.name || 'Associé',
           initials: fallbackAssignee.initials,
-          color: fallbackAssignee.color || '#4B5563',
-          avatarUrl: fallbackAssignee.avatarUrl,
+          avatar_color: fallbackAssignee.color || '#4B5563',
+          avatar_url: fallbackAssignee.avatarUrl ?? null,
+        });
+      }
+    }
+    return list;
+  }, [selectedIds, users, fallbackAssignees, fallbackAssignee]);
+
+  const commitAssignees = useCallback(
+    (nextIds: number[]) => {
+      if (onChangeAssignees) {
+        onChangeAssignees(nextIds);
+      } else if (onChangeAssignee) {
+        onChangeAssignee(nextIds[0] ?? '');
+      }
+    },
+    [onChangeAssignees, onChangeAssignee]
+  );
+
+  const handleSelectUserOption = useCallback(
+    (userId: number) => {
+      if (!isMultiMode) {
+        commitAssignees([userId]);
+        setOpenMenu(null);
+        return;
+      }
+
+      const isSelected = selectedIds.includes(userId);
+      if (isAdmin) {
+        if (isSelected) {
+          if (!allowUnassign && selectedIds.length <= 1) {
+            return;
+          }
+          commitAssignees(selectedIds.filter((id) => id !== userId));
+        } else {
+          commitAssignees([...selectedIds, userId]);
         }
-      : null;
+        return;
+      }
+
+      // Règle utilisateur « write » : peut associer d'autres collaborateurs uniquement s'il reste lui-même associé
+      if (currentUserId == null) return;
+      if (userId === currentUserId) {
+        if (isSelected) {
+          if (!allowUnassign || selectedIds.length > 1) {
+            return;
+          }
+          commitAssignees([]);
+        } else {
+          commitAssignees([currentUserId, ...selectedIds]);
+        }
+        return;
+      }
+
+      if (isSelected) {
+        const remaining = selectedIds.filter((id) => id !== userId);
+        if (!remaining.includes(currentUserId)) {
+          remaining.unshift(currentUserId);
+        }
+        commitAssignees(remaining);
+      } else {
+        const next = [...selectedIds];
+        if (!next.includes(currentUserId)) {
+          next.unshift(currentUserId);
+        }
+        next.push(userId);
+        commitAssignees(next);
+      }
+    },
+    [isMultiMode, isAdmin, allowUnassign, selectedIds, currentUserId, commitAssignees]
+  );
 
   const priorityMeta = TASK_PRIORITY_META[priority] ?? TASK_PRIORITY_META.medium;
   const pillSizeClass = size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
+  const multiPillSizeClass = size === 'sm' ? 'h-7 px-1' : 'h-8 px-1.5';
   const canEditAssigneeBtn = assigneeEditable && !disabled;
 
   const toggleMenu = (type: Exclude<ActivePopover, null>) => {
     setOpenMenu((prev) => (prev === type ? null : type));
   };
 
+  const assigneeAriaLabel =
+    resolvedAssignees.length === 0
+      ? 'À attribuer'
+      : resolvedAssignees.length === 1
+      ? `Responsable : ${resolvedAssignees[0].name}`
+      : `Responsables (${resolvedAssignees.length}) : ${resolvedAssignees.map((a) => a.name).join(', ')}`;
+
+  const canClearAll =
+    allowUnassign &&
+    (isAdmin || (currentUserId != null && selectedIds.length === 1 && selectedIds[0] === currentUserId));
+
   return (
     <div
       className="flex items-center gap-1.5 flex-wrap"
       onClick={(e) => e.stopPropagation()}
     >
-      {/* 1. Responsable */}
+      {/* 1. Responsable(s) — Prototype 2 : Pile d'avatars interactive */}
       {showAssignee && (
         <button
           ref={assigneeBtnRef}
           type="button"
           disabled={!canEditAssigneeBtn}
-          aria-haspopup="listbox"
+          aria-haspopup={isMultiMode ? 'dialog' : 'listbox'}
           aria-expanded={canEditAssigneeBtn ? openMenu === 'assignee' : undefined}
-          aria-label={resolvedAssignee ? `Responsable : ${resolvedAssignee.name}` : 'À attribuer'}
-          title={resolvedAssignee ? `Responsable : ${resolvedAssignee.name}` : (canEditAssigneeBtn ? 'Choisir un responsable' : 'À attribuer')}
+          aria-label={assigneeAriaLabel}
+          title={
+            resolvedAssignees.length > 0
+              ? `${resolvedAssignees.length > 1 ? 'Responsables' : 'Responsable'} : ${formatAssigneesSummary(resolvedAssignees)}`
+              : canEditAssigneeBtn
+              ? 'Choisir un ou plusieurs responsables'
+              : 'À attribuer'
+          }
           onClick={() => canEditAssigneeBtn && toggleMenu('assignee')}
-          className={`${pillSizeClass} rounded-full flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+          className={`${
+            resolvedAssignees.length > 1 ? multiPillSizeClass : pillSizeClass
+          } rounded-full flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
             canEditAssigneeBtn
               ? 'active:scale-95 cursor-pointer hover:ring-2 hover:ring-[var(--cdh-accent-soft)]'
               : 'cursor-default'
           } ${
-            !resolvedAssignee
+            resolvedAssignees.length === 0
               ? 'bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)]'
               : 'bg-[var(--cdh-surface-control)]'
           }`}
         >
-          {resolvedAssignee ? (
-            <Avatar
-              initials={resolvedAssignee.initials}
-              name={resolvedAssignee.name}
-              color={resolvedAssignee.color}
-              src={resolvedAssignee.avatarUrl}
+          {resolvedAssignees.length > 0 ? (
+            <AvatarStack
+              assignees={resolvedAssignees}
+              maxVisible={3}
               size={size === 'sm' ? 'xs' : 'sm'}
+              ringClassName="ring-2 ring-[var(--cdh-surface-card)]"
             />
           ) : (
             <UserPlus className="w-3.5 h-3.5" strokeWidth={2} />
@@ -238,25 +361,44 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
           <div
             ref={popoverRef}
             style={popoverStyle}
-            className="fixed z-[80] cdh-glass-overlay rounded-cdh-xl p-1.5 animate-fade-in overflow-y-auto"
+            className="fixed z-[80] cdh-glass-overlay rounded-cdh-xl p-1.5 animate-fade-in overflow-y-auto overscroll-contain"
           >
             {openMenu === 'assignee' && (
               <>
-                <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--cdh-text-tertiary)]">
-                  Responsable
+                <div className="px-2.5 py-1 flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--cdh-text-tertiary)]">
+                    {isMultiMode ? 'Responsable(s)' : 'Responsable'}
+                  </span>
+                  {isMultiMode && selectedIds.length > 0 && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] tabular-nums">
+                      {selectedIds.length}
+                    </span>
+                  )}
                 </div>
-                <div role="listbox" aria-label="Responsable" className="max-h-52 overflow-y-auto space-y-0.5">
-                  {allowUnassign && (
+
+                {isMultiMode && !isAdmin && (
+                  <p className="mx-1.5 mb-1.5 px-2 py-1 rounded-cdh-sm bg-[var(--cdh-surface-control)] text-[10.5px] leading-snug text-[var(--cdh-text-secondary)]">
+                    Vous devez rester associé(e) pour impliquer d’autres collègues.
+                  </p>
+                )}
+
+                <div
+                  role="listbox"
+                  aria-label="Responsable(s)"
+                  aria-multiselectable={isMultiMode || undefined}
+                  className="max-h-56 overflow-y-auto space-y-0.5"
+                >
+                  {canClearAll && (
                     <button
                       type="button"
                       role="option"
-                      aria-selected={assignedTo === ''}
+                      aria-selected={selectedIds.length === 0}
                       onClick={() => {
-                        onChangeAssignee('');
+                        commitAssignees([]);
                         setOpenMenu(null);
                       }}
                       className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-cdh-sm text-[12.5px] transition-colors cursor-pointer ${
-                        assignedTo === ''
+                        selectedIds.length === 0
                           ? 'bg-[var(--cdh-warning-soft)] text-[var(--cdh-warning)] font-semibold'
                           : 'text-[var(--cdh-text-secondary)] hover:bg-[var(--cdh-surface-control)]'
                       }`}
@@ -265,32 +407,74 @@ export const TaskMetaBar = React.memo<TaskMetaBarProps>(({
                         <UserPlus className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
                         <span className="truncate">À attribuer</span>
                       </span>
-                      {assignedTo === '' && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />}
+                      {selectedIds.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />}
                     </button>
                   )}
+
                   {users.map((u) => {
-                    const isSelected = assignedTo === u.id;
+                    const isSelected = selectedIds.includes(u.id);
+                    const isSelf = currentUserId !== null && u.id === currentUserId;
+                    const isSelfLockedForWrite =
+                      isMultiMode &&
+                      !isAdmin &&
+                      isSelf &&
+                      isSelected &&
+                      (!allowUnassign || selectedIds.length > 1);
+                    const isSoleLocked =
+                      isMultiMode &&
+                      !allowUnassign &&
+                      isSelected &&
+                      selectedIds.length === 1;
+                    const isLocked = isSelfLockedForWrite || isSoleLocked;
+
                     return (
                       <button
                         key={u.id}
                         type="button"
                         role="option"
                         aria-selected={isSelected}
-                        onClick={() => {
-                          onChangeAssignee(u.id);
-                          setOpenMenu(null);
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-cdh-sm text-[12.5px] transition-colors cursor-pointer ${
+                        disabled={isLocked}
+                        title={
+                          isSelfLockedForWrite
+                            ? 'Votre présence est requise tant qu’un collègue est associé'
+                            : isSoleLocked
+                            ? 'Au moins un associé est requis pour cette tâche'
+                            : undefined
+                        }
+                        onClick={() => !isLocked && handleSelectUserOption(u.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-cdh-sm text-[12.5px] transition-colors ${
+                          isLocked ? 'cursor-default opacity-80' : 'cursor-pointer'
+                        } ${
                           isSelected
                             ? 'bg-[var(--cdh-accent-soft)] text-[var(--cdh-accent)] font-semibold'
                             : 'text-[var(--cdh-text-primary)] hover:bg-[var(--cdh-surface-control)]'
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0">
+                          {isMultiMode && (
+                            <span
+                              className={`w-4 h-4 rounded-[5px] flex items-center justify-center border shrink-0 transition-colors ${
+                                isSelected
+                                  ? 'bg-[var(--cdh-accent)] border-[var(--cdh-accent)] text-white'
+                                  : 'border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-input)]'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-2.5 h-2.5" strokeWidth={2.75} />}
+                            </span>
+                          )}
                           <Avatar initials={u.initials} color={u.avatar_color} src={u.avatar_url} size="xs" />
                           <span className="truncate">{u.name}</span>
+                          {isSelf && (
+                            <span className="text-[9.5px] font-semibold px-1.5 py-0.2 rounded-full bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)] shrink-0">
+                              Moi
+                            </span>
+                          )}
                         </span>
-                        {isSelected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />}
+                        {isLocked ? (
+                          <Lock className="w-3 h-3 text-[var(--cdh-text-tertiary)] shrink-0" strokeWidth={2} />
+                        ) : (
+                          !isMultiMode && isSelected && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />
+                        )}
                       </button>
                     );
                   })}

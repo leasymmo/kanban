@@ -78,7 +78,7 @@ class Database {
                 ");
             }
 
-            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'], $appliedVersions['v14_user_avatar'], $appliedVersions['v15_question_embeddings'], $appliedVersions['v16_user_sound_prefs'], $appliedVersions['v17_sprint_task_soft_delete'])) {
+            if (isset($appliedVersions['v3_sprint_tasks'], $appliedVersions['v4_property_soft_delete'], $appliedVersions['v5_property_position'], $appliedVersions['v6_subtask_sprint_states'], $appliedVersions['v7_sprint_tasks_assigned_to'], $appliedVersions['v8_meeting_pending_tasks'], $appliedVersions['v9_sprint_pending_status'], $appliedVersions['v10_unassigned_tasks_pending'], $appliedVersions['v11_questions_simplify_unique_answers'], $appliedVersions['v12_perf_indexes'], $appliedVersions['v13_pagination_indexes'], $appliedVersions['v14_user_avatar'], $appliedVersions['v15_question_embeddings'], $appliedVersions['v16_user_sound_prefs'], $appliedVersions['v17_sprint_task_soft_delete'], $appliedVersions['v18_sprint_task_assignees'])) {
                 return;
             }
 
@@ -605,6 +605,49 @@ class Database {
                         $db->exec("ALTER TABLE sprint_tasks ADD CONSTRAINT fk_sprint_tasks_deleted_by FOREIGN KEY (deleted_by) REFERENCES users(id) ON DELETE SET NULL");
                     } catch (\Throwable $t) {}
                     $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v17_sprint_task_soft_delete']);
+                }
+            }
+
+            if (!isset($appliedVersions['v18_sprint_task_assignees'])) {
+                $driver = (string)$db->getAttribute(PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $db->exec("
+                        CREATE TABLE IF NOT EXISTS sprint_task_assignees (
+                            sprint_task_id INTEGER NOT NULL,
+                            user_id INTEGER NOT NULL,
+                            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                            PRIMARY KEY (sprint_task_id, user_id),
+                            FOREIGN KEY (sprint_task_id) REFERENCES sprint_tasks(id) ON DELETE CASCADE,
+                            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                        )
+                    ");
+                    $db->exec("CREATE INDEX IF NOT EXISTS idx_sta_user_st ON sprint_task_assignees (user_id, sprint_task_id)");
+                    $db->exec("
+                        INSERT OR IGNORE INTO sprint_task_assignees (sprint_task_id, user_id)
+                        SELECT id, assigned_to
+                        FROM sprint_tasks
+                        WHERE assigned_to IS NOT NULL
+                    ");
+                    $db->prepare("INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v18_sprint_task_assignees']);
+                } else {
+                    $db->exec("
+                        CREATE TABLE IF NOT EXISTS `sprint_task_assignees` (
+                            `sprint_task_id` INT NOT NULL,
+                            `user_id` INT NOT NULL,
+                            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            PRIMARY KEY (`sprint_task_id`, `user_id`),
+                            INDEX `idx_sta_user_st` (`user_id`, `sprint_task_id`),
+                            CONSTRAINT `fk_sta_sprint_task` FOREIGN KEY (`sprint_task_id`) REFERENCES `sprint_tasks`(`id`) ON DELETE CASCADE,
+                            CONSTRAINT `fk_sta_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    ");
+                    $db->exec("
+                        INSERT IGNORE INTO `sprint_task_assignees` (`sprint_task_id`, `user_id`)
+                        SELECT `id`, `assigned_to`
+                        FROM `sprint_tasks`
+                        WHERE `assigned_to` IS NOT NULL
+                    ");
+                    $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v18_sprint_task_assignees']);
                 }
             }
         } catch (\Throwable $e) {

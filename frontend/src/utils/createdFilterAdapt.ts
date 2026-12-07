@@ -2,6 +2,7 @@ import { Question, QuestionAnswersFilter, QuestionDecisionFilter, Task, TaskDueS
 import { AssigneeFilter } from './cookies';
 import { hasFinalDecision } from './questions';
 import { isTaskOverdue } from './subtasks';
+import { getTaskAssigneeIds } from './assignees';
 import type { CreatedTaskBatch } from './taskMotion';
 
 export interface TaskFilterSnapshot {
@@ -40,17 +41,20 @@ export function adaptTaskFiltersForCreatedTasks(
 
   // 1. Filtre assigné
   const currentUserId = currentUser?.id ?? null;
-  const isAssigneeVisible = (assignedTo: number | null | undefined): boolean => {
+  const isTaskVisibleForAssignee = (task: Task): boolean => {
     if (filters.taskFilter === 'all') return true;
-    if (filters.taskFilter === 'me') return currentUserId !== null && assignedTo === currentUserId;
-    return assignedTo === filters.taskFilter;
+    const ids = getTaskAssigneeIds(task);
+    if (filters.taskFilter === 'me') return currentUserId !== null && ids.includes(currentUserId);
+    return ids.includes(filters.taskFilter);
   };
 
-  if (createdTasks.some((t) => !isAssigneeVisible(t.assigned_to))) {
-    const distinctAssignees = Array.from(new Set(createdTasks.map((t) => t.assigned_to ?? null)));
-    if (distinctAssignees.length === 1 && distinctAssignees[0] !== null) {
-      const targetUserId = distinctAssignees[0];
-      setters.setTaskFilter(targetUserId === currentUserId ? 'me' : targetUserId);
+  if (createdTasks.some((t) => !isTaskVisibleForAssignee(t))) {
+    const firstIds = getTaskAssigneeIds(createdTasks[0]);
+    const commonId = firstIds.find((uid) =>
+      createdTasks.every((t) => getTaskAssigneeIds(t).includes(uid))
+    );
+    if (commonId != null) {
+      setters.setTaskFilter(commonId === currentUserId ? 'me' : commonId);
     } else {
       setters.setTaskFilter('all');
     }

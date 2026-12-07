@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useId, useMemo } from 'react';
 import { Task, User, Property, TaskPriority, VoiceDraftPayload } from '../types';
 import { ensureWhiteTextContrast } from '../utils/color';
 import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
+import { getTaskAssigneeIds, normalizeAssigneeIds } from '../utils/assignees';
 import { Avatar, Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
-import { Sparkles, Plus, Trash2, AlertCircle, Mic } from 'lucide-react';
+import { Sparkles, Plus, Trash2, AlertCircle, Mic, Check, Lock, UserX } from 'lucide-react';
 
 interface MeetingQuickTaskModalProps {
   isOpen: boolean;
@@ -42,8 +43,8 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
   const isEdit = !!editingTask;
   const isAdmin = currentUser?.role === 'admin';
   const assignableUsers = useMemo(
-    () => (isAdmin ? users : users.filter((u) => u.id === currentUser?.id)),
-    [isAdmin, users, currentUser?.id]
+    () => users.filter((u) => u.role !== 'read'),
+    [users]
   );
 
   const titleInputId = useId();
@@ -53,7 +54,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
-  const [assignedTo, setAssignedTo] = useState<number | ''>('');
+  const [assignedToIds, setAssignedToIds] = useState<number[]>([]);
   const [propertyId, setPropertyId] = useState<number | ''>('');
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<number[]>([]);
   const [dueDate, setDueDate] = useState('');
@@ -69,7 +70,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       setTitle(editingTask.title);
       setDescription(editingTask.description || '');
       setPriority(editingTask.priority || 'medium');
-      setAssignedTo(editingTask.assigned_to || '');
+      setAssignedToIds(getTaskAssigneeIds(editingTask));
       setPropertyId(editingTask.property_id || '');
       setSelectedPropertyIds(editingTask.property_id ? [editingTask.property_id] : []);
       setDueDate(editingTask.due_date ? editingTask.due_date.substring(0, 10) : '');
@@ -85,13 +86,21 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       setTitle(initialDraft.title || '');
       setDescription(initialDraft.description || '');
       setPriority(initialDraft.priority || 'medium');
-      if (
+      const draftUid =
         initialDraft.assigned_user_id &&
         assignableUsers.some((u) => u.id === initialDraft.assigned_user_id)
-      ) {
-        setAssignedTo(initialDraft.assigned_user_id);
+          ? initialDraft.assigned_user_id
+          : null;
+      if (draftUid) {
+        if (isAdmin || draftUid === currentUser?.id) {
+          setAssignedToIds([draftUid]);
+        } else if (currentUser?.id) {
+          setAssignedToIds([currentUser.id, draftUid]);
+        } else {
+          setAssignedToIds([]);
+        }
       } else {
-        setAssignedTo('');
+        setAssignedToIds([]);
       }
       const validPropIds = (initialDraft.property_ids || []).filter((id) =>
         properties.some((p) => p.id === id)
@@ -113,7 +122,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       setTitle('');
       setDescription('');
       setPriority('medium');
-      setAssignedTo('');
+      setAssignedToIds([]);
       setPropertyId('');
       setSelectedPropertyIds([]);
       setDueDate('');
@@ -121,7 +130,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
     }
     setNewSubtaskTitle('');
     setError(null);
-  }, [isOpen, editingTask, initialDraft, assignableUsers, properties]);
+  }, [isOpen, editingTask, initialDraft, assignableUsers, properties, isAdmin, currentUser?.id]);
 
   const toggleProperty = useCallback((propId: number) => {
     setSelectedPropertyIds((prev) =>
@@ -156,16 +165,16 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       return;
     }
 
+    const effectiveAssigneeIds = normalizeAssigneeIds(assignedToIds);
+    if (!isAdmin && currentUser && effectiveAssigneeIds.length > 0 && !effectiveAssigneeIds.includes(currentUser.id)) {
+      setError('Vous devez rester associé(e) à la tâche pour y impliquer d’autres collègues.');
+      return;
+    }
+
     setIsSubmitting(true);
     setError(null);
 
     try {
-      const effectiveAssignedTo = isAdmin
-        ? (assignedTo !== '' ? Number(assignedTo) : null)
-        : (isEdit && editingTask?.assigned_to && editingTask.assigned_to !== currentUser?.id)
-        ? editingTask.assigned_to
-        : (assignedTo !== '' && Number(assignedTo) === currentUser?.id ? currentUser.id : null);
-
       const formattedSubtasks = subtasks
         .filter((st) => st.title.trim() !== '')
         .map((st, idx) => ({
@@ -182,7 +191,8 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         description: description.trim(),
         status: 'pending',
         priority,
-        assigned_to: effectiveAssignedTo,
+        assigned_to: effectiveAssigneeIds[0] ?? null,
+        assigned_to_ids: effectiveAssigneeIds,
         due_date: dueDate || null,
         subtasks: formattedSubtasks
       };
@@ -213,10 +223,45 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
     ? `Créer ${multiCount} tâches en attente`
     : 'Nouvelle tâche en attente';
 
+  const handleToggleAssigneePill = useCallback(
+    (userId: number) => {
+      setAssignedToIds((prev) => {
+        const isSelected = prev.includes(userId);
+        if (isAdmin) {
+          return isSelected ? prev.filter((id) => id !== userId) : [...prev, userId];
+        }
+        const myId = currentUser?.id ?? null;
+        if (myId == null) return prev;
+        if (userId === myId) {
+          if (isSelected) {
+            // Pour write : impossible de se retirer si d'autres collègues restent associés
+            if (prev.length > 1) return prev;
+            return [];
+          }
+          return [myId, ...prev];
+        }
+        if (isSelected) {
+          const remaining = prev.filter((id) => id !== userId);
+          return remaining.includes(myId) ? remaining : [myId, ...remaining];
+        }
+        return prev.includes(myId) ? [...prev, userId] : [myId, ...prev, userId];
+      });
+    },
+    [isAdmin, currentUser?.id]
+  );
+
+  const canClearAssignees =
+    assignedToIds.length > 0 &&
+    (isAdmin || (currentUser?.id != null && assignedToIds.length === 1 && assignedToIds[0] === currentUser.id));
+
   const headerBadge = (
     <Badge variant="accent">
       <Sparkles className="w-2.5 h-2.5" strokeWidth={2.25} />
-      {assignedTo === '' ? `En attente · Point ${nextSprintNumber}` : `Point ${nextSprintNumber} · Nouveau`}
+      {assignedToIds.length === 0
+        ? `En attente · Point ${nextSprintNumber}`
+        : assignedToIds.length > 1
+        ? `Point ${nextSprintNumber} · Nouveau (${assignedToIds.length})`
+        : `Point ${nextSprintNumber} · Nouveau`}
     </Badge>
   );
 
@@ -224,8 +269,8 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
     <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
       <TaskMetaBar
         users={assignableUsers}
-        assignedTo={assignedTo}
-        onChangeAssignee={setAssignedTo}
+        assignedToIds={assignedToIds}
+        onChangeAssignees={setAssignedToIds}
         showAssignee={false}
         status="todo"
         onChangeStatus={() => {}}
@@ -324,44 +369,100 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         />
       </div>
 
+      {/* Prototype 1 : Pilules tactiles unifiées dans le corps (aucun avatar dans le footer) */}
       <div className="pt-2.5 border-t border-[var(--cdh-border-hairline)]">
-        <span className="block text-[11px] font-bold text-[var(--cdh-text-secondary)] uppercase tracking-wider mb-1.5">
-          Responsable
-        </span>
-        {!isAdmin && isEdit && editingTask?.assigned_to && editingTask.assigned_to !== currentUser?.id ? (
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="text-[11px] font-bold text-[var(--cdh-text-secondary)] uppercase tracking-wider">
+            Responsable(s)
+          </span>
+          {assignedToIds.length === 0 ? (
+            <span className="text-[10.5px] font-semibold text-[var(--cdh-warning)]">
+              À attribuer en réunion
+            </span>
+          ) : (
+            <span className="text-[10.5px] font-semibold text-[var(--cdh-accent)] tabular-nums">
+              {assignedToIds.length} sélectionné{assignedToIds.length > 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
+        {!isAdmin && isEdit && editingTask && !editingTask.can_edit ? (
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)]">
             <span>Attribuée à {editingTask.assigned_to_name || `#${editingTask.assigned_to}`} (lecture seule)</span>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {assignableUsers.map((u) => {
-              const isSelected = assignedTo === u.id;
-              const avatarBg = ensureWhiteTextContrast(u.avatar_color);
-              const firstName = u.name.split(' ')[0];
-              return (
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {assignableUsers.map((u) => {
+                const isSelected = assignedToIds.includes(u.id);
+                const isSelf = currentUser?.id === u.id;
+                const isSelfLocked = !isAdmin && isSelf && isSelected && assignedToIds.length > 1;
+                const avatarBg = ensureWhiteTextContrast(u.avatar_color);
+                const firstName = u.name.split(' ')[0];
+                return (
+                  <button
+                    type="button"
+                    key={u.id}
+                    aria-pressed={isSelected}
+                    title={
+                      isSelfLocked
+                        ? 'Votre présence est requise tant qu’un collègue est associé'
+                        : undefined
+                    }
+                    onClick={() => handleToggleAssigneePill(u.id)}
+                    className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 min-h-[32px] rounded-full text-xs font-semibold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+                      isSelfLocked ? 'cursor-default' : 'active:scale-95 cursor-pointer'
+                    } ${
+                      isSelected
+                        ? 'text-white border-transparent shadow-xs'
+                        : 'bg-[var(--cdh-surface-card)] text-[var(--cdh-text-primary)] border-[var(--cdh-border-subtle)] hover:bg-[var(--cdh-surface-control)]'
+                    }`}
+                    style={isSelected ? { backgroundColor: avatarBg } : undefined}
+                  >
+                    <Avatar
+                      initials={u.initials}
+                      color={avatarBg}
+                      src={u.avatar_url}
+                      size="xs"
+                      className={isSelected ? 'ring-white/40' : ''}
+                    />
+                    <span>{firstName}</span>
+                    {isSelf && (
+                      <span
+                        className={`text-[9.5px] px-1.5 py-0.2 rounded-full ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)]'
+                        }`}
+                      >
+                        Moi
+                      </span>
+                    )}
+                    {isSelfLocked ? (
+                      <Lock className="w-3 h-3 text-white/85 shrink-0" strokeWidth={2.2} />
+                    ) : isSelected ? (
+                      <Check className="w-3 h-3 text-white/90 shrink-0" strokeWidth={2.5} />
+                    ) : null}
+                  </button>
+                );
+              })}
+
+              {canClearAssignees && (
                 <button
                   type="button"
-                  key={u.id}
-                  aria-pressed={isSelected}
-                  onClick={() => setAssignedTo(isSelected ? '' : u.id)}
-                  className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 min-h-[32px] rounded-full text-xs font-semibold border transition-all active:scale-95 cursor-pointer ${
-                    isSelected
-                      ? 'text-white border-transparent shadow-xs'
-                      : 'bg-[var(--cdh-surface-card)] text-[var(--cdh-text-primary)] border-[var(--cdh-border-subtle)] hover:bg-[var(--cdh-surface-control)]'
-                  }`}
-                  style={isSelected ? { backgroundColor: avatarBg } : undefined}
+                  onClick={() => setAssignedToIds([])}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-full text-[11.5px] font-semibold border border-dashed border-[var(--cdh-warning-accent)]/50 text-[var(--cdh-warning)] bg-[var(--cdh-warning-soft)]/50 hover:bg-[var(--cdh-warning-soft)] transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
                 >
-                  <Avatar
-                    initials={u.initials}
-                    color={avatarBg}
-                    src={u.avatar_url}
-                    size="xs"
-                    className={isSelected ? 'ring-white/40' : ''}
-                  />
-                  <span>{firstName}</span>
+                  <UserX className="w-3 h-3 shrink-0" strokeWidth={2} />
+                  <span>Non attribué</span>
                 </button>
-              );
-            })}
+              )}
+            </div>
+
+            {!isAdmin && (
+              <p className="text-[11px] text-[var(--cdh-text-tertiary)]">
+                Mode Écriture : votre présence est requise dès qu’un collègue est associé.
+              </p>
+            )}
           </div>
         )}
       </div>

@@ -4,8 +4,10 @@ import { PaginationMeta, Sprint, Task, User } from '../../types';
 import { useAnchoredPopover } from '../../hooks/useAnchoredPopover';
 import { ensureWhiteTextContrast } from '../../utils/color';
 import { parseLocalDate } from '../../utils/subtasks';
+import { formatAssigneesSummary, getTaskAssigneeIds, getTaskAssignees } from '../../utils/assignees';
 import {
   Avatar,
+  AvatarStack,
   Badge,
   Button,
   InfiniteScrollSentinel,
@@ -37,12 +39,13 @@ interface MeetingActionPlanStepProps {
   isLoadingMoreSoftDeleted?: boolean;
   onLoadMoreSoftDeleted?: () => void;
   isAdmin: boolean;
+  currentUserId?: number | null;
   isReadOnly: boolean;
-  onAssignTask: (taskId: number, userId: number | null) => void;
+  onAssignTask: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onEditPendingTask?: (task: Task) => void;
   onDeleteTask?: (taskId: number) => void;
   onRestoreDeletedTask?: (taskId: number) => Promise<void> | void;
-  onRequeueDeletedTask?: (taskId: number, userId: number | null) => Promise<void> | void;
+  onRequeueDeletedTask?: (taskId: number, userIdOrIds: number | number[] | null) => Promise<void> | void;
 }
 
 const TaskBodyPreview: React.FC<{ task: Task }> = ({ task: t }) => (
@@ -71,8 +74,9 @@ interface ActionPlanTaskCardProps {
   ownerId?: number;
   users: User[];
   isAdmin: boolean;
+  currentUserId?: number | null;
   isReadOnly: boolean;
-  onAssignTask: (taskId: number, userId: number | null) => void;
+  onAssignTask: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onEditPendingTask?: (task: Task) => void;
   onDeleteTask?: (taskId: number) => void;
 }
@@ -83,6 +87,7 @@ const ActionPlanTaskCard: React.FC<ActionPlanTaskCardProps> = React.memo(({
   ownerId,
   users,
   isAdmin,
+  currentUserId = null,
   isReadOnly,
   onAssignTask,
   onEditPendingTask,
@@ -90,10 +95,45 @@ const ActionPlanTaskCard: React.FC<ActionPlanTaskCardProps> = React.memo(({
 }) => {
   const parsedDue = parseLocalDate(t.due_date);
   const canModify = !isReadOnly && (!!t.can_edit || !!t.can_delete);
+  const currentAssigneeIds = useMemo(() => getTaskAssigneeIds(t), [t]);
+  const currentAssignees = useMemo(() => getTaskAssignees(t, users), [t, users]);
   const assignableUsers = useMemo(
     () => (kind === 'pool' ? users : users.filter((other) => other.id !== ownerId)),
     [kind, users, ownerId]
   );
+
+  const handleToggleCoAssignee = (otherId: number) => {
+    const isAlready = currentAssigneeIds.includes(otherId);
+    if (isAdmin) {
+      const nextIds = isAlready
+        ? currentAssigneeIds.filter((id) => id !== otherId)
+        : [...currentAssigneeIds, otherId];
+      onAssignTask(t.id, nextIds);
+      return;
+    }
+    if (currentUserId == null || !currentAssigneeIds.includes(currentUserId)) return;
+    if (otherId === currentUserId) return;
+    const nextIds = isAlready
+      ? currentAssigneeIds.filter((id) => id !== otherId)
+      : [...currentAssigneeIds, otherId];
+    onAssignTask(t.id, nextIds);
+  };
+
+  const handleRemoveFromOwner = () => {
+    if (ownerId == null) {
+      onAssignTask(t.id, []);
+      return;
+    }
+    if (!isAdmin) {
+      if (currentUserId !== ownerId || currentAssigneeIds.length > 1) return;
+      onAssignTask(t.id, []);
+      return;
+    }
+    onAssignTask(
+      t.id,
+      currentAssigneeIds.filter((id) => id !== ownerId)
+    );
+  };
 
   const editDeleteControls = canModify ? (
     <div className="flex items-center gap-1 shrink-0">
@@ -134,6 +174,16 @@ const ActionPlanTaskCard: React.FC<ActionPlanTaskCardProps> = React.memo(({
           <Sparkles className="w-3 h-3" strokeWidth={2} />
           Nouveau
         </Badge>
+      )}
+
+      {kind !== 'pool' && currentAssignees.length > 1 && (
+        <span
+          className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-[var(--cdh-surface-control)] text-[10.5px] font-semibold text-[var(--cdh-text-secondary)]"
+          title={`Partagée : ${currentAssignees.map((a) => a.name).join(', ')}`}
+        >
+          <AvatarStack assignees={currentAssignees} maxVisible={3} size="xs" />
+          <span>{formatAssigneesSummary(currentAssignees)}</span>
+        </span>
       )}
 
       {t.property_name && (
@@ -210,38 +260,62 @@ const ActionPlanTaskCard: React.FC<ActionPlanTaskCardProps> = React.memo(({
 
       <TaskBodyPreview task={t} />
 
-      {isAdmin && !isReadOnly && (
+      {(isAdmin || (!!t.can_edit && currentUserId != null && currentAssigneeIds.includes(currentUserId))) && !isReadOnly && (
         <div className="pt-2 border-t border-[var(--cdh-border-hairline)] flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[11px] font-semibold text-[var(--cdh-text-tertiary)] mr-0.5">
-              Réattribuer :
+              Co-associés :
             </span>
-            {assignableUsers.map((other) => (
-              <button
-                key={other.id}
-                type="button"
-                onClick={() => onAssignTask(t.id, other.id)}
-                className="inline-flex items-center gap-1 pl-1 pr-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] border border-[var(--cdh-border-hairline)] text-[var(--cdh-text-primary)] transition-colors cursor-pointer"
-                title={`Réattribuer à ${other.name}`}
-              >
-                <Avatar
-                  initials={other.initials}
-                  color={ensureWhiteTextContrast(other.avatar_color)}
-                  src={other.avatar_url}
-                  size="xs"
-                />
-                <span>{other.name.split(' ')[0]}</span>
-              </button>
-            ))}
+            {assignableUsers.map((other) => {
+              const isCoAssigned = currentAssigneeIds.includes(other.id);
+              const isWriteSelfLocked = !isAdmin && other.id === currentUserId;
+              return (
+                <button
+                  key={other.id}
+                  type="button"
+                  aria-pressed={isCoAssigned}
+                  disabled={isWriteSelfLocked}
+                  onClick={() => handleToggleCoAssignee(other.id)}
+                  className={`inline-flex items-center gap-1 pl-1 pr-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                    isWriteSelfLocked ? 'cursor-default opacity-75' : 'cursor-pointer'
+                  } ${
+                    isCoAssigned
+                      ? 'bg-[var(--cdh-accent-soft)] border-[var(--cdh-accent)]/35 text-[var(--cdh-accent)]'
+                      : 'bg-[var(--cdh-surface-control)] hover:bg-[var(--cdh-surface-control-hover)] border-[var(--cdh-border-hairline)] text-[var(--cdh-text-primary)]'
+                  }`}
+                  title={
+                    isWriteSelfLocked
+                      ? 'Votre présence reste requise tant que la tâche est partagée'
+                      : isCoAssigned
+                      ? `Retirer ${other.name}`
+                      : `Associer ${other.name} en plus`
+                  }
+                >
+                  <Avatar
+                    initials={other.initials}
+                    color={ensureWhiteTextContrast(other.avatar_color)}
+                    src={other.avatar_url}
+                    size="xs"
+                  />
+                  <span>{other.name.split(' ')[0]}</span>
+                </button>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            onClick={() => onAssignTask(t.id, null)}
-            className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--cdh-warning-soft)] hover:opacity-85 text-[var(--cdh-warning)] transition-opacity cursor-pointer"
-            title="Retirer le responsable (renvoyer dans Tâches à attribuer)"
-          >
-            Retirer
-          </button>
+          {(isAdmin || (currentUserId === ownerId && currentAssigneeIds.length === 1)) && (
+            <button
+              type="button"
+              onClick={handleRemoveFromOwner}
+              className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--cdh-warning-soft)] hover:opacity-85 text-[var(--cdh-warning)] transition-opacity cursor-pointer"
+              title={
+                currentAssigneeIds.length > 1
+                  ? 'Retirer de cet associé (reste attribuée aux autres)'
+                  : 'Retirer le responsable (renvoyer dans Tâches à attribuer)'
+              }
+            >
+              Retirer
+            </button>
+          )}
         </div>
       )}
     </article>
@@ -255,7 +329,7 @@ interface SoftDeletedTaskCardProps {
   isAdmin: boolean;
   isReadOnly: boolean;
   onRestoreDeletedTask?: (taskId: number) => Promise<void> | void;
-  onRequeueDeletedTask?: (taskId: number, userId: number | null) => Promise<void> | void;
+  onRequeueDeletedTask?: (taskId: number, userIdOrIds: number | number[] | null) => Promise<void> | void;
 }
 
 const SoftDeletedTaskCard: React.FC<SoftDeletedTaskCardProps> = React.memo(({
@@ -284,7 +358,10 @@ const SoftDeletedTaskCard: React.FC<SoftDeletedTaskCardProps> = React.memo(({
 
   const parsedDue = parseLocalDate(t.due_date);
   const statusMeta = t.status !== 'pending' ? TASK_STATUS_META[t.status] : null;
-  const canRestore = !isReadOnly && (isAdmin || !!t.can_edit) && !!t.assigned_to && !!onRestoreDeletedTask;
+  const originalAssigneeIds = useMemo(() => getTaskAssigneeIds(t), [t]);
+  const originalAssignees = useMemo(() => getTaskAssignees(t, users), [t, users]);
+  const canRestore =
+    !isReadOnly && (isAdmin || !!t.can_edit) && originalAssigneeIds.length > 0 && !!onRestoreDeletedTask;
   const canRequeue = !isReadOnly && isAdmin && !!onRequeueDeletedTask;
   const assignableUsers = useMemo(() => users.filter((u) => u.role !== 'read'), [users]);
 
@@ -335,16 +412,14 @@ const SoftDeletedTaskCard: React.FC<SoftDeletedTaskCardProps> = React.memo(({
             </span>
           )}
 
-          {t.assigned_to && (
+          {originalAssignees.length > 0 && (
             <span className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--cdh-surface-control)] text-[var(--cdh-text-primary)]">
-              <Avatar
-                initials={t.assigned_to_initials || '?'}
-                name={t.assigned_to_name}
-                color={ensureWhiteTextContrast(t.assigned_to_color)}
-                src={t.assigned_to_avatar_url}
-                size="xs"
-              />
-              <span>{(t.assigned_to_name || 'Associé').split(' ')[0]}</span>
+              <AvatarStack assignees={originalAssignees} maxVisible={3} size="xs" />
+              <span>
+                {originalAssignees.length === 1
+                  ? originalAssignees[0].name.split(' ')[0]
+                  : formatAssigneesSummary(originalAssignees)}
+              </span>
             </span>
           )}
 
@@ -515,6 +590,7 @@ export const MeetingActionPlanStep: React.FC<MeetingActionPlanStepProps> = ({
   isLoadingMoreSoftDeleted = false,
   onLoadMoreSoftDeleted,
   isAdmin,
+  currentUserId = null,
   isReadOnly,
   onAssignTask,
   onEditPendingTask,
@@ -525,10 +601,11 @@ export const MeetingActionPlanStep: React.FC<MeetingActionPlanStepProps> = ({
   const pendingByUserId = useMemo(() => {
     const map = new Map<number, Task[]>();
     for (const t of pendingAssigned) {
-      if (!t.assigned_to) continue;
-      const list = map.get(t.assigned_to);
-      if (list) list.push(t);
-      else map.set(t.assigned_to, [t]);
+      for (const uid of getTaskAssigneeIds(t)) {
+        const list = map.get(uid);
+        if (list) list.push(t);
+        else map.set(uid, [t]);
+      }
     }
     return map;
   }, [pendingAssigned]);
@@ -668,6 +745,7 @@ export const MeetingActionPlanStep: React.FC<MeetingActionPlanStepProps> = ({
                     ownerId={u.id}
                     users={users}
                     isAdmin={isAdmin}
+                    currentUserId={currentUserId}
                     isReadOnly={isReadOnly}
                     onAssignTask={onAssignTask}
                     onEditPendingTask={onEditPendingTask}

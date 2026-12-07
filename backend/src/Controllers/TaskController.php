@@ -433,7 +433,28 @@ class TaskController {
         }
 
         $row = $stmt->fetch();
-        return $row ?: null;
+        if (!$row) {
+            return null;
+        }
+
+        $stmtSta = $db->prepare("SELECT user_id FROM sprint_task_assignees WHERE sprint_task_id = ? ORDER BY user_id ASC");
+        $stmtSta->execute([(int)$row['sprint_task_id']]);
+        $assigneeIds = array_values(array_map('intval', $stmtSta->fetchAll(PDO::FETCH_COLUMN)));
+
+        $primaryAssigned = $row['assigned_to'] !== null ? (int)$row['assigned_to'] : null;
+        if ($primaryAssigned !== null) {
+            if (in_array($primaryAssigned, $assigneeIds, true)) {
+                $assigneeIds = array_values(array_merge(
+                    [$primaryAssigned],
+                    array_filter($assigneeIds, static fn(int $uid): bool => $uid !== $primaryAssigned)
+                ));
+            } elseif (empty($assigneeIds)) {
+                $assigneeIds = [$primaryAssigned];
+            }
+        }
+        $row['assignee_ids'] = $assigneeIds;
+
+        return $row;
     }
 
     /**
@@ -448,8 +469,13 @@ class TaskController {
             Response::error('Sprint clôturé : modification interdite en lecture seule', 403);
         }
 
-        $isAssignedToMe = ($task['assigned_to'] !== null && (int)$task['assigned_to'] === (int)$currentUser['id']);
-        $isCreatedByMeUnassigned = ($task['assigned_to'] === null && (int)$task['created_by'] === (int)$currentUser['id']);
+        $assigneeIds = isset($task['assignee_ids']) && is_array($task['assignee_ids'])
+            ? array_map('intval', $task['assignee_ids'])
+            : ($task['assigned_to'] !== null ? [(int)$task['assigned_to']] : []);
+
+        $currentUserId = (int)$currentUser['id'];
+        $isAssignedToMe = in_array($currentUserId, $assigneeIds, true);
+        $isCreatedByMeUnassigned = empty($assigneeIds) && (int)$task['created_by'] === $currentUserId;
 
         if (!$isAssignedToMe && !$isCreatedByMeUnassigned) {
             Response::error("Vous n'avez pas l'autorisation de {$actionLabel} cette tâche.", 403);
@@ -481,16 +507,99 @@ class TaskController {
     }
 
     /**
-     * Vérifie que l'utilisateur cible existe en base
+     * Vérifie que tous les utilisateurs responsables fournis existent en base.
+     *
+     * @param int[] $userIds
      */
-    private function assertUserExists(PDO $db, ?int $userId): void {
-        if ($userId === null) {
+    private function assertUsersExist(PDO $db, array $userIds): void {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $userIds), static fn(int $v): bool => $v > 0)));
+        if (empty($ids)) {
             return;
         }
-        $stmt = $db->prepare("SELECT id FROM users WHERE id = ? LIMIT 1");
-        $stmt->execute([$userId]);
-        if (!$stmt->fetch()) {
-            Response::error('Utilisateur responsable introuvable.', 400);
+        $inClause = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $db->prepare("SELECT id FROM users WHERE id IN ($inClause)");
+        $stmt->execute($ids);
+        $found = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (count($found) !== count($ids)) {
+            Response::error('Un ou plusieurs associés responsables sont introuvables.', 400);
+        }
+    }
+
+    /**
+     * Extrait une liste dédupliquée et ordonnée d'identifiants d'associés depuis assigned_to_ids (ou assigned_to).
+     *
+     * @param array<string, mixed> $body
+     * @param int[]|null $defaultIds
+     * @return int[]|null
+     */
+    private function parseAssigneeIdsFromBody(array $body, ?array $defaultIds = null): ?array {
+        if (array_key_exists('assigned_to_ids', $body)) {
+            if (!is_array($body['assigned_to_ids'])) {
+                Response::error('Paramètre « assigned_to_ids » invalide (tableau attendu).', 400);
+            }
+            $ids = [];
+            foreach ($body['assigned_to_ids'] as $rawId) {
+                if ($rawId === null || $rawId === '') {
+                    continue;
+                }
+                $uid = (int)$rawId;
+                if ($uid <= 0) {
+                    Response::error('Identifiant d\'associé responsable invalide.', 400);
+                }
+                if (!in_array($uid, $ids, true)) {
+                    $ids[] = $uid;
+                }
+            }
+            return $ids;
+        }
+
+        if (array_key_exists('assigned_to', $body)) {
+            $raw = $body['assigned_to'];
+            if ($raw === null || $raw === '' || (int)$raw === 0) {
+                return [];
+            }
+            $uid = (int)$raw;
+            if ($uid <= 0) {
+                Response::error('Identifiant d\'associé responsable invalide.', 400);
+            }
+            return [$uid];
+        }
+
+        return $defaultIds;
+    }
+
+    /**
+     * Applique la règle métier multi-associés pour un utilisateur non-admin (write) :
+     * un utilisateur en droit « write » peut associer d'autres utilisateurs uniquement s'il y est lui-même associé.
+     *
+     * @param int[] $assigneeIds
+     */
+    private function authorizeAssigneeIds(array $currentUser, array $assigneeIds): void {
+        if (($currentUser['role'] ?? '') === 'admin' || empty($assigneeIds)) {
+            return;
+        }
+        $currentUserId = (int)$currentUser['id'];
+        if (!in_array($currentUserId, $assigneeIds, true)) {
+            $msg = count($assigneeIds) > 1
+                ? "Un utilisateur en mode Écriture ne peut associer d'autres collaborateurs que s'il est lui-même associé à la tâche."
+                : "Seul un administrateur peut attribuer une tâche à un autre utilisateur sans y être associé.";
+            Response::error($msg, 403);
+        }
+    }
+
+    /**
+     * Remplace les associations N-N d'une ligne sprint_tasks dans sprint_task_assignees.
+     *
+     * @param int[] $assigneeIds
+     */
+    private function syncSprintTaskAssignees(PDO $db, int $sprintTaskId, array $assigneeIds): void {
+        $db->prepare("DELETE FROM sprint_task_assignees WHERE sprint_task_id = ?")->execute([$sprintTaskId]);
+        if (empty($assigneeIds)) {
+            return;
+        }
+        $stmtInsert = $db->prepare("INSERT INTO sprint_task_assignees (sprint_task_id, user_id) VALUES (?, ?)");
+        foreach ($assigneeIds as $uid) {
+            $stmtInsert->execute([$sprintTaskId, (int)$uid]);
         }
     }
 
@@ -669,22 +778,13 @@ class TaskController {
             Response::error('Impossible de créer une tâche dans un sprint clôturé (lecture seule)', 403);
         }
 
-        // Règle d'attribution :
-        // - Administrateur : peut attribuer à n'importe quel associé ou laisser non attribuée
-        // - Écriture : ne peut attribuer qu'à lui-même ou laisser non attribuée (jamais à un autre utilisateur)
-        if ($currentUser['role'] === 'admin') {
-            $assignedTo = !empty($body['assigned_to']) ? (int)$body['assigned_to'] : null;
-        } else {
-            if (array_key_exists('assigned_to', $body)) {
-                $requestedAssignee = !empty($body['assigned_to']) ? (int)$body['assigned_to'] : null;
-                if ($requestedAssignee !== null && $requestedAssignee !== (int)$currentUser['id']) {
-                    Response::error("Seul un administrateur peut créer une tâche pour un autre utilisateur.", 403);
-                }
-                $assignedTo = $requestedAssignee;
-            } else {
-                $assignedTo = (int)$currentUser['id'];
-            }
-        }
+        // Règle d'attribution multi-associés :
+        // - Administrateur : peut attribuer à 0..N associés (0 uniquement pour une tâche en attente)
+        // - Écriture : peut associer d'autres collaborateurs uniquement s'il est lui-même associé à la tâche
+        $defaultAssigneeIds = ($currentUser['role'] === 'admin') ? [] : [(int)$currentUser['id']];
+        $assigneeIds = $this->parseAssigneeIdsFromBody($body, $defaultAssigneeIds) ?? [];
+        $this->authorizeAssigneeIds($currentUser, $assigneeIds);
+        $assignedTo = $assigneeIds[0] ?? null;
 
         // Support multi-logements via property_ids (ou rétrocompatible property_id)
         $targetPropertyIds = [];
@@ -721,8 +821,8 @@ class TaskController {
         if ($isMeetingPending) {
             $status = 'pending';
         } else {
-            if ($assignedTo === null) {
-                Response::error("Une tâche active doit obligatoirement être attribuée à un associé. Utilisez « Nouvelle tâche en séance » pour créer une tâche non attribuée.", 400);
+            if (empty($assigneeIds)) {
+                Response::error("Une tâche active doit obligatoirement être attribuée à au moins un associé. Utilisez « Nouvelle tâche en séance » pour créer une tâche non attribuée.", 400);
             }
             $status = in_array($body['status'] ?? '', ['todo', 'in_progress', 'blocked', 'done']) ? $body['status'] : 'todo';
         }
@@ -730,7 +830,7 @@ class TaskController {
         $description = trim($body['description'] ?? '');
         $dueDate = $this->validateDueDate($body['due_date'] ?? null);
 
-        $this->assertUserExists($db, $assignedTo);
+        $this->assertUsersExist($db, $assigneeIds);
         $this->assertPropertiesExist($db, $targetPropertyIds, $sprint['status'] === 'active');
 
         // Déduction automatique de "réalisation complémentaire" selon l'onglet d'origine
@@ -783,6 +883,8 @@ class TaskController {
                     $isUnplanned,
                     $isStarred
                 ]);
+                $sprintTaskId = (int)$db->lastInsertId();
+                $this->syncSprintTaskAssignees($db, $sprintTaskId, $assigneeIds);
 
                 if (!empty($subtasksList)) {
                     $this->insertSubtasksForTask($db, $taskId, $subtasksList, $sprintId);
@@ -865,20 +967,18 @@ class TaskController {
             ? (!empty($body['is_starred']) ? 1 : 0)
             : (int)($task['is_starred'] ?? 0);
 
-        // Règle d'attribution :
-        // - Administrateur : peut modifier librement assigned_to
-        // - Écriture : ne peut basculer qu'entre lui-même et non attribuée (jamais attribuer à un autre associé)
-        $assignedTo = $task['assigned_to'] !== null ? (int)$task['assigned_to'] : null;
-        if (array_key_exists('assigned_to', $body)) {
-            $requestedAssignee = !empty($body['assigned_to']) ? (int)$body['assigned_to'] : null;
-            if ($currentUser['role'] === 'admin') {
-                $assignedTo = $requestedAssignee;
-            } else if ($requestedAssignee !== null && $requestedAssignee !== (int)$currentUser['id']) {
-                Response::error("Seul un administrateur peut attribuer une tâche à un autre utilisateur.", 403);
-            } else {
-                $assignedTo = $requestedAssignee;
-            }
+        // Règle d'attribution multi-associés :
+        // - Administrateur : peut modifier librement la liste des associés
+        // - Écriture : peut associer d'autres collaborateurs uniquement s'il reste lui-même associé (ou tout retirer sur tâche pending)
+        $existingAssigneeIds = isset($task['assignee_ids']) && is_array($task['assignee_ids'])
+            ? array_map('intval', $task['assignee_ids'])
+            : ($task['assigned_to'] !== null ? [(int)$task['assigned_to']] : []);
+        $assigneesProvided = array_key_exists('assigned_to_ids', $body) || array_key_exists('assigned_to', $body);
+        $assigneeIds = $this->parseAssigneeIdsFromBody($body, $existingAssigneeIds) ?? $existingAssigneeIds;
+        if ($assigneesProvided) {
+            $this->authorizeAssigneeIds($currentUser, $assigneeIds);
         }
+        $assignedTo = $assigneeIds[0] ?? null;
 
         // Règle de statut et d'attribution :
         // - Une tâche en attente ('pending') reste toujours au statut 'pending' jusqu'à la clôture du sprint.
@@ -890,8 +990,8 @@ class TaskController {
             if (($body['status'] ?? '') === 'pending') {
                 Response::error("Une tâche active ne peut pas être repassée en attente (pending).", 400);
             }
-            if ($assignedTo === null && $task['sprint_status'] === 'active') {
-                Response::error("Une tâche active doit obligatoirement être attribuée à un associé.", 400);
+            if (empty($assigneeIds) && $task['sprint_status'] === 'active') {
+                Response::error("Une tâche active doit obligatoirement être attribuée à au moins un associé.", 400);
             }
             $requestedStatus = $body['status'] ?? '';
             $status = in_array($requestedStatus, ['todo', 'in_progress', 'blocked', 'done'], true)
@@ -899,7 +999,7 @@ class TaskController {
                 : $task['status'];
         }
 
-        $this->assertUserExists($db, $assignedTo !== null ? (int)$assignedTo : null);
+        $this->assertUsersExist($db, $assigneeIds);
         if ($propertyId !== null) {
             $mustBeActive = ($task['sprint_status'] === 'active' && (int)$propertyId !== (int)($task['property_id'] ?? 0));
             $this->assertPropertiesExist($db, [(int)$propertyId], $mustBeActive);
@@ -926,6 +1026,10 @@ class TaskController {
             $stmtUpdateSprintTask->execute([
                 $status, $assignedTo, $isStarred, $task['sprint_task_id']
             ]);
+
+            if ($assigneesProvided) {
+                $this->syncSprintTaskAssignees($db, (int)$task['sprint_task_id'], $assigneeIds);
+            }
 
             // Synchronisation des sous-tâches si transmises dans la mise à jour (plat ou imbriqué children)
             if (array_key_exists('subtasks', $body) && is_array($body['subtasks'])) {
@@ -1429,16 +1533,21 @@ class TaskController {
             Response::error("Cette tâche n'est pas en attente de suppression.", 400);
         }
 
-        if ($task['assigned_to'] === null && $task['status'] !== 'pending') {
+        $assigneeIds = $task['assignee_ids'] ?? ($task['assigned_to'] !== null ? [(int)$task['assigned_to']] : []);
+        if (empty($assigneeIds) && $task['status'] !== 'pending') {
             Response::error("Le responsable d'origine n'existe plus. Veuillez réattribuer cette tâche.", 400);
         }
 
+        $primaryAssignedTo = $task['assigned_to'] !== null
+            ? (int)$task['assigned_to']
+            : (!empty($assigneeIds) ? (int)$assigneeIds[0] : null);
+
         $stmtRestore = $db->prepare("
             UPDATE sprint_tasks
-            SET deleted_at = NULL, deleted_by = NULL
+            SET deleted_at = NULL, deleted_by = NULL, assigned_to = ?
             WHERE id = ?
         ");
-        $stmtRestore->execute([$task['sprint_task_id']]);
+        $stmtRestore->execute([$primaryAssignedTo, $task['sprint_task_id']]);
 
         $hydrated = TaskQuerySpec::hydrateTasksByIds(
             $db,
@@ -1484,27 +1593,32 @@ class TaskController {
             Response::error('Impossible de réattribuer une tâche sur un sprint clôturé.', 403);
         }
 
-        $assignedTo = (array_key_exists('assigned_to', $body) && !empty($body['assigned_to']))
-            ? (int)$body['assigned_to']
-            : null;
+        $assigneeIds = $this->parseAssigneeIdsFromBody($body, []) ?? [];
+        $this->authorizeAssigneeIds($currentUser, $assigneeIds);
+        $this->assertUsersExist($db, $assigneeIds);
+        $assignedTo = $assigneeIds[0] ?? null;
 
-        if ($currentUser['role'] !== 'admin' && $assignedTo !== null && $assignedTo !== (int)$currentUser['id']) {
-            Response::error("Seul un administrateur peut réattribuer une tâche à un autre utilisateur.", 403);
+        $db->beginTransaction();
+        try {
+            $stmtRequeue = $db->prepare("
+                UPDATE sprint_tasks
+                SET deleted_at = NULL,
+                    deleted_by = NULL,
+                    status = 'pending',
+                    assigned_to = ?,
+                    is_starred = 0,
+                    is_new = 0
+                WHERE id = ?
+            ");
+            $stmtRequeue->execute([$assignedTo, $task['sprint_task_id']]);
+            $this->syncSprintTaskAssignees($db, (int)$task['sprint_task_id'], $assigneeIds);
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
         }
-
-        $this->assertUserExists($db, $assignedTo);
-
-        $stmtRequeue = $db->prepare("
-            UPDATE sprint_tasks
-            SET deleted_at = NULL,
-                deleted_by = NULL,
-                status = 'pending',
-                assigned_to = ?,
-                is_starred = 0,
-                is_new = 0
-            WHERE id = ?
-        ");
-        $stmtRequeue->execute([$assignedTo, $task['sprint_task_id']]);
 
         $hydrated = TaskQuerySpec::hydrateTasksByIds(
             $db,

@@ -16,6 +16,7 @@ import {
   TaskQueryCriteria,
 } from '../utils/paginationParams';
 import { TaskViewMode } from '../utils/cookies';
+import { getTaskAssigneeIds } from '../utils/assignees';
 
 const EMPTY_FACETS: TaskFacets = {
   status_counts: { todo: 0, in_progress: 0, blocked: 0, done: 0, pending: 0 },
@@ -76,7 +77,7 @@ function doesTaskMatchCriteria(task: Task, crit: TaskQueryCriteria | null): bool
   if (crit.hiddenPropertyIds.includes(task.property_id ?? 0)) return false;
   if (crit.starredOnly && !task.is_starred) return false;
   if (crit.unplannedOnly && !task.is_unplanned) return false;
-  if (typeof crit.taskFilter === 'number' && task.assigned_to !== crit.taskFilter) return false;
+  if (typeof crit.taskFilter === 'number' && !getTaskAssigneeIds(task).includes(crit.taskFilter)) return false;
   return true;
 }
 
@@ -756,7 +757,7 @@ export function usePaginatedTasks({
 
   const insertCreatedTasks = useCallback(
     (createdTasks: Task[]) => {
-      const activeBoardTasks = createdTasks.filter((t) => t.status !== 'pending' && !!t.assigned_to);
+      const activeBoardTasks = createdTasks.filter((t) => t.status !== 'pending' && getTaskAssigneeIds(t).length > 0);
       if (activeBoardTasks.length === 0) return;
 
       const crit = effectiveCriteriaRef.current;

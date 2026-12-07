@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ensureWhiteTextContrast } from '../../utils/color';
 import { resolvePublicAssetUrl } from '../../utils/assetUrl';
+import { TaskAssignee } from '../../types';
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
@@ -71,6 +72,79 @@ export const Avatar: React.FC<AvatarProps> = ({
         />
       ) : (
         initials
+      )}
+    </span>
+  );
+};
+
+export interface AvatarStackProps {
+  assignees: TaskAssignee[];
+  maxVisible?: number;
+  size?: 'xs' | 'sm' | 'md';
+  ringClassName?: string;
+  className?: string;
+}
+
+const OVERLAP_CLASS: Record<'xs' | 'sm' | 'md', string> = {
+  xs: '-space-x-1.5',
+  sm: '-space-x-2',
+  md: '-space-x-2.5',
+};
+
+const EXTRA_SIZE_CLASS: Record<'xs' | 'sm' | 'md', string> = {
+  xs: 'w-5 h-5 text-[9px]',
+  sm: 'w-6 h-6 text-[9.5px]',
+  md: 'w-8 h-8 text-[10.5px]',
+};
+
+/**
+ * Pile d'avatars superposés pour l'affichage multi-associés avec compteur +N.
+ */
+export const AvatarStack: React.FC<AvatarStackProps> = ({
+  assignees,
+  maxVisible = 3,
+  size = 'xs',
+  ringClassName = 'ring-2 ring-[var(--cdh-surface-card)]',
+  className = '',
+}) => {
+  if (assignees.length === 0) return null;
+  if (assignees.length === 1) {
+    const a = assignees[0];
+    return (
+      <Avatar
+        initials={a.initials}
+        name={a.name}
+        color={a.avatar_color}
+        src={a.avatar_url}
+        size={size}
+        className={className}
+      />
+    );
+  }
+
+  const visible = assignees.slice(0, maxVisible);
+  const extraCount = assignees.length - visible.length;
+
+  return (
+    <span className={`inline-flex items-center ${OVERLAP_CLASS[size]} ${className}`.trim()}>
+      {visible.map((a) => (
+        <Avatar
+          key={a.id}
+          initials={a.initials}
+          name={a.name}
+          color={a.avatar_color}
+          src={a.avatar_url}
+          size={size}
+          className={ringClassName}
+        />
+      ))}
+      {extraCount > 0 && (
+        <span
+          className={`inline-flex items-center justify-center rounded-full font-bold bg-[var(--cdh-surface-control-hover)] text-[var(--cdh-text-primary)] shrink-0 tabular-nums ${ringClassName} ${EXTRA_SIZE_CLASS[size]}`}
+          title={assignees.slice(maxVisible).map((a) => a.name).join(', ')}
+        >
+          +{extraCount}
+        </span>
       )}
     </span>
   );

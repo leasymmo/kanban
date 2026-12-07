@@ -4,8 +4,8 @@ export type { ButtonProps, ButtonVariant, ButtonSize } from './Button';
 export { Badge } from './Badge';
 export type { BadgeProps, BadgeVariant } from './Badge';
 
-export { Avatar } from './Avatar';
-export type { AvatarProps, AvatarSize } from './Avatar';
+export { Avatar, AvatarStack } from './Avatar';
+export type { AvatarProps, AvatarSize, AvatarStackProps } from './Avatar';
 export { AvatarCropper } from './AvatarCropper';
 export type { AvatarCropperHandle } from './AvatarCropper';
 

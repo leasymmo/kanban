@@ -10,6 +10,7 @@ import {
   Task,
   TaskGroupPage,
 } from '../types';
+import { getTaskAssigneeIds } from '../utils/assignees';
 
 export const EMPTY_MEETING_SUMMARY: SprintMeetingSummary = {
   active_total: 0,
@@ -407,15 +408,17 @@ export function useMeetingData({ sprintId, enabled, onError }: UseMeetingDataOpt
     if (pendingCreated.length > 0) {
       setPendingTasks((prev) => mergeById(prev, pendingCreated));
     }
-    const activeCreated = createdTasks.filter((t) => t.status !== 'pending' && !!t.assigned_to);
+    const activeCreated = createdTasks.filter((t) => t.status !== 'pending' && getTaskAssigneeIds(t).length > 0);
     if (activeCreated.length > 0) {
       setRetroGroups((prev) => {
         const next = { ...prev };
         for (const t of activeCreated) {
-          const key = String(t.assigned_to);
-          const cur = next[key];
-          if (cur) {
-            next[key] = { ...cur, data: mergeById(cur.data, [t]) };
+          for (const uid of getTaskAssigneeIds(t)) {
+            const key = String(uid);
+            const cur = next[key];
+            if (cur) {
+              next[key] = { ...cur, data: mergeById(cur.data, [t]) };
+            }
           }
         }
         return next;

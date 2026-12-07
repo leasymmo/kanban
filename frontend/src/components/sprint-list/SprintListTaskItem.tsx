@@ -4,10 +4,10 @@ import { Task, TaskPriority, TaskStatus, User } from '../../types';
 import { TaskListColumnId } from '../../utils/cookies';
 import { calculateSubtaskStats, isTaskOverdue } from '../../utils/subtasks';
 import { formatShortDate } from '../../utils/taskSort';
-import { ensureWhiteTextContrast } from '../../utils/color';
+import { formatAssigneesSummary, getTaskAssignees } from '../../utils/assignees';
 import { SprintListColumnConfig } from '../../hooks/useSprintListPrefs';
 import {
-  Avatar,
+  AvatarStack,
   ProgressBar,
   PropertyPill,
   TASK_PRIORITY_META,
@@ -26,6 +26,7 @@ interface SprintListTaskItemProps {
   activeColumns: SprintListColumnConfig[];
   desktopGridTemplate: string;
   isAdmin: boolean;
+  currentUserId?: number | null;
   isReadOnly: boolean;
   assignableUsers: User[];
   onToggleExpand: (taskId: number) => void;
@@ -34,7 +35,7 @@ interface SprintListTaskItemProps {
   onToggleSubtask: (subtaskId: number) => void;
   onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus: (taskId: number, newStatus: TaskStatus) => void;
-  onAssignTask?: (taskId: number, userId: number | null) => void;
+  onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
   onToggleStar?: (taskId: number) => void;
 }
@@ -53,6 +54,7 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
     activeColumns,
     desktopGridTemplate,
     isAdmin,
+    currentUserId = null,
     isReadOnly,
     assignableUsers,
     onToggleExpand,
@@ -68,6 +70,10 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
     const normalizedStatus: TaskStatus = task.status === 'pending' ? 'todo' : task.status;
     const statusMeta = TASK_STATUS_META[normalizedStatus] ?? TASK_STATUS_META.todo;
     const priorityMeta = TASK_PRIORITY_META[task.priority || 'medium'] ?? TASK_PRIORITY_META.medium;
+    const taskAssignees = useMemo(
+      () => getTaskAssignees(task, assignableUsers),
+      [task, assignableUsers]
+    );
     const overdue = isTaskOverdue(task.due_date, task.status);
     const subtaskStats = useMemo(() => calculateSubtaskStats(task.subtasks), [task.subtasks]);
 
@@ -131,25 +137,20 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
           );
 
         case 'assignee': {
-          if (!task.assigned_to || !task.assigned_to_initials) {
+          if (taskAssignees.length === 0) {
             return (
               <span className="text-[11.5px] font-semibold text-[var(--cdh-warning)] truncate">
                 À attribuer
               </span>
             );
           }
-          const firstName = (task.assigned_to_name || 'Associé').split(' ')[0];
           return (
             <span className="min-w-0 flex items-center gap-2">
-              <Avatar
-                initials={task.assigned_to_initials}
-                name={task.assigned_to_name}
-                color={ensureWhiteTextContrast(task.assigned_to_color)}
-                src={task.assigned_to_avatar_url}
-                size="sm"
-              />
+              <AvatarStack assignees={taskAssignees} maxVisible={3} size="sm" />
               <span className="text-[12px] font-medium text-[var(--cdh-text-primary)] truncate">
-                {firstName}
+                {taskAssignees.length === 1
+                  ? taskAssignees[0].name.split(' ')[0]
+                  : formatAssigneesSummary(taskAssignees)}
               </span>
             </span>
           );
@@ -348,14 +349,8 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
 
                 {visibleColumns.includes('assignee') && (
                   <span className="ml-auto shrink-0">
-                    {task.assigned_to && task.assigned_to_initials ? (
-                      <Avatar
-                        initials={task.assigned_to_initials}
-                        name={task.assigned_to_name}
-                        color={ensureWhiteTextContrast(task.assigned_to_color)}
-                        src={task.assigned_to_avatar_url}
-                        size="xs"
-                      />
+                    {taskAssignees.length > 0 ? (
+                      <AvatarStack assignees={taskAssignees} maxVisible={3} size="xs" />
                     ) : (
                       <span className="text-[10.5px] font-semibold text-[var(--cdh-warning)]">
                         À attribuer
@@ -384,6 +379,7 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
                   task={task}
                   isMobile={!isDesktop}
                   isAdmin={isAdmin}
+                  currentUserId={currentUserId}
                   isReadOnly={isReadOnly}
                   assignableUsers={assignableUsers}
                   onEditTask={onEditTask}

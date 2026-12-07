@@ -35,6 +35,14 @@ export interface Subtask {
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
 export type TaskPriority = 'low' | 'medium' | 'high';
 
+export interface TaskAssignee {
+  id: number;
+  name: string;
+  initials: string;
+  avatar_color: string;
+  avatar_url?: string | null;
+}
+
 export interface Task {
   id: number;
   sprint_id: number;
@@ -42,6 +50,8 @@ export interface Task {
   description?: string;
   status: TaskStatus | 'pending';
   assigned_to: number | null;
+  assigned_to_ids?: number[];
+  assignees?: TaskAssignee[];
   assigned_to_name?: string;
   assigned_to_initials?: string;
   assigned_to_color?: string;

@@ -9,6 +9,13 @@ import {
 import { useConfirm } from '../components/ui';
 import { ToastOptions } from '../contexts/ToastContext';
 import { playSound, playTaskStatusSound } from '../audio/soundSystem';
+import {
+  buildAssigneesFromIds,
+  formatAssigneesSummary,
+  getTaskAssigneeIds,
+  getTaskAssignees,
+  normalizeAssigneeIds,
+} from '../utils/assignees';
 
 export interface TaskStoreAdapter {
   findTask: (taskId: number) => Task | undefined;
@@ -189,18 +196,28 @@ export function useSprintTasks({
         if (taskData.id) {
           const { property_ids: _ignoredPropIds, ...safeTaskData } = taskData;
           store.patchTask(taskData.id, (t) => {
-            const nextAssigned =
-              safeTaskData.assigned_to !== undefined ? safeTaskData.assigned_to : t.assigned_to;
+            const nextAssigneeIds =
+              Array.isArray(safeTaskData.assigned_to_ids)
+                ? normalizeAssigneeIds(safeTaskData.assigned_to_ids)
+                : safeTaskData.assigned_to !== undefined
+                ? safeTaskData.assigned_to != null && safeTaskData.assigned_to > 0
+                  ? [safeTaskData.assigned_to]
+                  : []
+                : getTaskAssigneeIds(t);
+            const nextAssignees = buildAssigneesFromIds(nextAssigneeIds, allUsers);
+            const nextAssigned = nextAssigneeIds[0] ?? null;
             const nextPropId =
               safeTaskData.property_id !== undefined ? safeTaskData.property_id : t.property_id;
             const nextStatus = t.status === 'pending' ? 'pending' : safeTaskData.status || t.status;
-            const assignee = nextAssigned ? allUsers.find((u) => u.id === nextAssigned) : undefined;
+            const assignee = nextAssignees[0] || (nextAssigned ? allUsers.find((u) => u.id === nextAssigned) : undefined);
             const prop = nextPropId ? properties.find((p) => p.id === nextPropId) : undefined;
 
             return {
               ...t,
               ...safeTaskData,
               assigned_to: nextAssigned,
+              assigned_to_ids: nextAssigneeIds,
+              assignees: nextAssignees,
               assigned_to_name: nextAssigned ? assignee?.name ?? t.assigned_to_name : undefined,
               assigned_to_initials: nextAssigned
                 ? assignee?.initials ?? t.assigned_to_initials
@@ -232,9 +249,16 @@ export function useSprintTasks({
               ? taskData.property_ids
               : [taskData.property_id ?? null];
 
+          const targetAssigneeIds = Array.isArray(taskData.assigned_to_ids)
+            ? normalizeAssigneeIds(taskData.assigned_to_ids)
+            : taskData.assigned_to != null && taskData.assigned_to > 0
+            ? [taskData.assigned_to]
+            : [];
+          const targetAssignees = buildAssigneesFromIds(targetAssigneeIds, allUsers);
+          const primaryAssignee = targetAssignees[0];
+
           const createdTasks: Task[] = targetProps.map((propId, pIdx) => {
             const prop = properties.find((p) => p.id === propId);
-            const assignee = allUsers.find((u) => u.id === taskData.assigned_to);
             const effectiveStatus = isPendingMeeting ? 'pending' : taskData.status || 'todo';
             return {
               id: Date.now() + pIdx,
@@ -243,11 +267,13 @@ export function useSprintTasks({
               description: taskData.description,
               status: effectiveStatus,
               priority: taskData.priority || 'medium',
-              assigned_to: taskData.assigned_to ?? null,
-              assigned_to_name: assignee?.name,
-              assigned_to_initials: assignee?.initials,
-              assigned_to_color: assignee?.avatar_color,
-              assigned_to_avatar_url: assignee?.avatar_url,
+              assigned_to: primaryAssignee?.id ?? (targetAssigneeIds[0] ?? null),
+              assigned_to_ids: targetAssigneeIds,
+              assignees: targetAssignees,
+              assigned_to_name: primaryAssignee?.name,
+              assigned_to_initials: primaryAssignee?.initials,
+              assigned_to_color: primaryAssignee?.avatar_color,
+              assigned_to_avatar_url: primaryAssignee?.avatar_url,
               created_by: currentUser?.id || 1,
               property_id: propId,
               property_name: prop?.name,
@@ -509,19 +535,28 @@ export function useSprintTasks({
   );
 
   const applyAssignTask = useCallback(
-    async (taskId: number, userId: number | null, allowUndo: boolean) => {
+    async (taskId: number, userIdOrIds: number | number[] | null, allowUndo: boolean) => {
       const prevTask = store.findTask(taskId);
-      const prevAssignedTo = prevTask?.assigned_to ?? null;
-      const targetUser = userId ? allUsers.find((u) => u.id === userId) : undefined;
+      const prevAssigneeIds = prevTask ? getTaskAssigneeIds(prevTask) : [];
+      const nextIds = Array.isArray(userIdOrIds)
+        ? normalizeAssigneeIds(userIdOrIds)
+        : userIdOrIds != null && userIdOrIds > 0
+        ? [userIdOrIds]
+        : [];
+      const nextAssignees = buildAssigneesFromIds(nextIds, allUsers);
+      const primaryUser = nextAssignees[0];
+      const primaryId = primaryUser?.id ?? (nextIds[0] ?? null);
       const snapshot = captureTaskSnapshot(taskId);
 
       store.patchTask(taskId, (t) => ({
         ...t,
-        assigned_to: userId,
-        assigned_to_name: targetUser?.name,
-        assigned_to_initials: targetUser?.initials,
-        assigned_to_color: targetUser?.avatar_color,
-        assigned_to_avatar_url: targetUser?.avatar_url,
+        assigned_to: primaryId,
+        assigned_to_ids: nextIds,
+        assignees: nextAssignees,
+        assigned_to_name: primaryUser?.name,
+        assigned_to_initials: primaryUser?.initials,
+        assigned_to_color: primaryUser?.avatar_color,
+        assigned_to_avatar_url: primaryUser?.avatar_url,
       }));
       playSound('update');
       scheduleTaskMotionFeedback({
@@ -533,7 +568,8 @@ export function useSprintTasks({
 
       try {
         const res = await api.updateTask(taskId, {
-          assigned_to: userId,
+          assigned_to: primaryId,
+          assigned_to_ids: nextIds,
           sprint_id: currentSprintId || undefined,
         });
         if (res.task) {
@@ -541,17 +577,24 @@ export function useSprintTasks({
         }
         store.refreshFacets?.();
         store.refreshSummary?.();
-        const canUndo = allowUndo && !!prevTask && prevAssignedTo !== userId;
+        const changed =
+          prevAssigneeIds.length !== nextIds.length ||
+          prevAssigneeIds.some((id, idx) => id !== nextIds[idx]);
+        const canUndo = allowUndo && !!prevTask && changed;
+        const msg =
+          nextAssignees.length === 0
+            ? 'Responsable retiré (tâche à attribuer).'
+            : nextAssignees.length === 1
+            ? `Tâche attribuée à ${nextAssignees[0].name}.`
+            : `Tâche attribuée à ${formatAssigneesSummary(nextAssignees)}.`;
         notifySuccess(
-          targetUser
-            ? `Tâche attribuée à ${targetUser.name}.`
-            : 'Responsable retiré (tâche à attribuer).',
+          msg,
           canUndo
             ? {
                 action: {
                   label: 'Annuler',
                   onClick: () => {
-                    void applyAssignTask(taskId, prevAssignedTo, false);
+                    void applyAssignTask(taskId, prevAssigneeIds, false);
                   },
                 },
               }
@@ -570,8 +613,8 @@ export function useSprintTasks({
   );
 
   const assignTask = useCallback(
-    async (taskId: number, userId: number | null) => {
-      await applyAssignTask(taskId, userId, true);
+    async (taskId: number, userIdOrIds: number | number[] | null) => {
+      await applyAssignTask(taskId, userIdOrIds, true);
     },
     [applyAssignTask]
   );
@@ -666,12 +709,11 @@ export function useSprintTasks({
           tone: 'accent',
           mode: 'appear',
         });
-        const ownerName = restoredTask?.assigned_to_name
-          ? restoredTask.assigned_to_name.split(' ')[0]
-          : null;
+        const restoredAssignees = restoredTask ? getTaskAssignees(restoredTask, allUsers) : [];
+        const ownerSummary = restoredAssignees.length > 0 ? formatAssigneesSummary(restoredAssignees) : null;
         notifySuccess(
-          ownerName
-            ? `Suppression annulée — tâche restaurée pour ${ownerName}.`
+          ownerSummary
+            ? `Suppression annulée — tâche restaurée pour ${ownerSummary}.`
             : 'Suppression annulée : tâche restaurée dans le sprint.'
         );
       } catch (err: any) {
@@ -680,13 +722,18 @@ export function useSprintTasks({
         }
       }
     },
-    [currentSprintId, store, notifySuccess, notifyError]
+    [currentSprintId, allUsers, store, notifySuccess, notifyError]
   );
 
   const requeueDeletedTask = useCallback(
-    async (taskId: number, userId: number | null) => {
+    async (taskId: number, userIdOrIds: number | number[] | null) => {
+      const targetIds = Array.isArray(userIdOrIds)
+        ? normalizeAssigneeIds(userIdOrIds)
+        : userIdOrIds != null && userIdOrIds > 0
+        ? [userIdOrIds]
+        : [];
       try {
-        const res = await api.requeueDeletedTask(taskId, userId, currentSprintId || undefined);
+        const res = await api.requeueDeletedTask(taskId, targetIds, currentSprintId || undefined);
         const requeuedTask: Task | undefined = res?.task || res?.data;
         store.removeSoftDeletedTask?.(taskId);
         if (requeuedTask) {
@@ -703,10 +750,10 @@ export function useSprintTasks({
           tone: 'accent',
           mode: 'appear',
         });
-        const targetUser = userId ? allUsers.find((u) => u.id === userId) : undefined;
+        const targetAssignees = buildAssigneesFromIds(targetIds, allUsers);
         notifySuccess(
-          targetUser
-            ? `Tâche réattribuée en attente à ${targetUser.name} (sprint suivant).`
+          targetAssignees.length > 0
+            ? `Tâche réattribuée en attente à ${formatAssigneesSummary(targetAssignees)} (sprint suivant).`
             : 'Tâche déplacée dans « Tâches à attribuer ».'
         );
       } catch (err: any) {

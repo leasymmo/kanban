@@ -10,6 +10,7 @@ import {
   TaskSubtaskTree,
 } from './ui';
 import { buildSubtaskTree, calculateSubtaskStats } from '../utils/subtasks';
+import { getTaskAssigneeIds, getTaskAssignees } from '../utils/assignees';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { playSound } from '../audio/soundSystem';
 import { ArrowRight, Check, CheckSquare, ChevronDown, Edit3, RotateCcw, Trash2 } from 'lucide-react';
@@ -24,7 +25,7 @@ interface TaskCardProps {
   onToggleSubtask: (subtaskId: number) => void;
   onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus?: (taskId: number, newStatus: TaskStatus) => void;
-  onAssignTask?: (taskId: number, userId: number | null) => void;
+  onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
   onToggleStar?: (taskId: number) => void;
   onDragStart?: (e: React.DragEvent, task: Task) => void;
@@ -254,18 +255,11 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
     [hasOpenedSubtasks, showSubtasks, task.subtasks]
   );
 
-  const fallbackAssignee = useMemo(
-    () => ({
-      name: task.assigned_to_name,
-      initials: task.assigned_to_initials,
-      color: task.assigned_to_color,
-      avatarUrl: task.assigned_to_avatar_url,
-    }),
-    [task.assigned_to_name, task.assigned_to_initials, task.assigned_to_color, task.assigned_to_avatar_url]
-  );
+  const taskAssigneeIds = useMemo(() => getTaskAssigneeIds(task), [task]);
+  const taskAssignees = useMemo(() => getTaskAssignees(task, allUsers), [task, allUsers]);
 
-  const handleChangeAssignee = useCallback(
-    (userId: number | '') => onAssignTask?.(task.id, userId === '' ? null : userId),
+  const handleChangeAssignees = useCallback(
+    (userIds: number[]) => onAssignTask?.(task.id, userIds),
     [onAssignTask, task.id]
   );
   const handleChangeStatus = useCallback(
@@ -485,12 +479,14 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
           <TaskMetaBar
             size="sm"
             users={assignableUsers}
-            assignedTo={task.assigned_to ?? ''}
-            onChangeAssignee={handleChangeAssignee}
+            assignedToIds={taskAssigneeIds}
+            onChangeAssignees={handleChangeAssignees}
             showAssignee={true}
-            assigneeEditable={isAdmin && canModify && !!onAssignTask}
-            allowUnassign={true}
-            fallbackAssignee={fallbackAssignee}
+            assigneeEditable={canModify && !!onAssignTask}
+            allowUnassign={false}
+            currentUserId={currentUser?.id ?? null}
+            isAdmin={isAdmin}
+            fallbackAssignees={taskAssignees}
             status={task.status === 'pending' ? 'todo' : task.status}
             onChangeStatus={handleChangeStatus}
             priority={task.priority || 'medium'}
