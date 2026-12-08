@@ -74,6 +74,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     removeSubtask,
     toggleSubtask,
     updateSubtaskTitle,
+    updateSubtaskDescription,
     reorderSiblings,
     flattenForSubmit,
   } = useSubtaskTreeEditor();
@@ -413,6 +414,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         onRemove={removeSubtask}
         onToggle={toggleSubtask}
         onUpdateTitle={updateSubtaskTitle}
+        onUpdateDescription={updateSubtaskDescription}
         onReorderSiblings={reorderSiblings}
       />
 

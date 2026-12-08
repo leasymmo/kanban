@@ -263,8 +263,8 @@ class PropertyController {
                         SELECT * FROM subtasks WHERE task_id = ? ORDER BY parent_id ASC, position ASC, id ASC
                     ");
                     $stmtInsertSubtask = $db->prepare("
-                        INSERT INTO subtasks (task_id, parent_id, title, is_done, position, created_sprint_id)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT INTO subtasks (task_id, parent_id, title, description, is_done, position, created_sprint_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                     ");
                     $stmtRepointSprintTask = $db->prepare("UPDATE sprint_tasks SET task_id = ? WHERE id = ?");
 
@@ -299,6 +299,7 @@ class PropertyController {
                                             $newTaskId,
                                             $newParent,
                                             $sub['title'],
+                                            $sub['description'] ?? null,
                                             $sub['is_done'],
                                             $sub['position'],
                                             (int)$activeSprint['id']
@@ -314,6 +315,7 @@ class PropertyController {
                                             $newTaskId,
                                             null,
                                             $orphan['title'],
+                                            $orphan['description'] ?? null,
                                             $orphan['is_done'],
                                             $orphan['position'],
                                             (int)$activeSprint['id']

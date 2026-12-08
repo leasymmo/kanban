@@ -129,6 +129,7 @@ CREATE TABLE `subtasks` (
   `task_id` INT NOT NULL,
   `parent_id` INT NULL DEFAULT NULL,
   `title` VARCHAR(255) NOT NULL,
+  `description` TEXT NULL,
   `is_done` TINYINT(1) NOT NULL DEFAULT 0,
   `position` INT DEFAULT 0,
   `created_sprint_id` INT NULL DEFAULT NULL,

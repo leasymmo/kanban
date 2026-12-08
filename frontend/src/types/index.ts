@@ -27,6 +27,7 @@ export interface Subtask {
   task_id: number;
   parent_id?: number | null;
   title: string;
+  description?: string | null;
   is_done: number | boolean;
   position: number;
   children?: Subtask[];

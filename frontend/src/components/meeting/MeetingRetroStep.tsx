@@ -73,6 +73,18 @@ const RetroSubtaskTree: React.FC<{
             {node.title}
           </span>
         </button>
+        {node.description && node.description.trim() !== '' && (
+          <p
+            className={`pl-6 pb-0.5 text-[11.5px] text-[var(--cdh-text-secondary)] leading-snug whitespace-pre-line break-words ${
+              node.is_done ? 'opacity-75' : ''
+            }`}
+          >
+            <span aria-hidden="true" className="text-[var(--cdh-accent)] font-semibold mr-1">
+              →
+            </span>
+            {node.description}
+          </p>
+        )}
         {node.children && node.children.length > 0 && (
           <div className="mt-0.5">
             <RetroSubtaskTree nodes={node.children} canEdit={canEdit} onToggleSubtask={onToggleSubtask} />

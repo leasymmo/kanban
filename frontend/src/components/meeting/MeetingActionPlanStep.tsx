@@ -60,7 +60,15 @@ const TaskBodyPreview: React.FC<{ task: Task }> = ({ task: t }) => (
       <ul className="space-y-1 pl-2.5 border-l border-[var(--cdh-border-hairline)]">
         {t.subtasks.map((st) => (
           <li key={st.id} className="text-[12px] text-[var(--cdh-text-secondary)] font-medium">
-            • {st.title}
+            <span>• {st.title}</span>
+            {st.description && st.description.trim() !== '' && (
+              <p className="pl-3 mt-0.5 text-[11.5px] font-normal text-[var(--cdh-text-secondary)] leading-snug whitespace-pre-line break-words">
+                <span aria-hidden="true" className="text-[var(--cdh-accent)] font-semibold mr-1">
+                  →
+                </span>
+                {st.description}
+              </p>
+            )}
           </li>
         ))}
       </ul>

@@ -653,6 +653,7 @@ class TaskController {
                         'parent_id' => $parentId,
                         'parent_temp_id' => $parentTempId,
                         'title' => mb_substr($title, 0, 255),
+                        'description' => null,
                         'is_done' => 0,
                         'position' => $idx + 1,
                     ];
@@ -662,6 +663,11 @@ class TaskController {
 
                 $title = trim((string)($raw['title'] ?? ''));
                 if ($title === '') continue;
+
+                $rawDesc = isset($raw['description']) && !is_array($raw['description']) && !is_object($raw['description'])
+                    ? trim((string)$raw['description'])
+                    : '';
+                $subDescription = $rawDesc !== '' ? mb_substr($rawDesc, 0, 5000) : null;
 
                 $autoSeq++;
                 $stId = !empty($raw['id']) ? (int)$raw['id'] : null;
@@ -675,6 +681,7 @@ class TaskController {
                     'parent_id' => $stParentId,
                     'parent_temp_id' => $stParentTempId,
                     'title' => mb_substr($title, 0, 255),
+                    'description' => $subDescription,
                     'is_done' => !empty($raw['is_done']) ? 1 : 0,
                     'position' => isset($raw['position']) ? (int)$raw['position'] : ($idx + 1),
                 ];
@@ -701,8 +708,8 @@ class TaskController {
         $tempIdMap = [];
         $depthMap = [];
         $stmtSub = $db->prepare("
-            INSERT INTO subtasks (task_id, parent_id, title, is_done, position, created_sprint_id)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO subtasks (task_id, parent_id, title, description, is_done, position, created_sprint_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
         ");
 
         $insertRecursive = function(array $items, ?int $forcedParentId = null, int $forcedDepth = 0) use (&$insertRecursive, &$tempIdMap, &$depthMap, $db, $stmtSub, $taskId, $createdSprintId) {
@@ -713,6 +720,10 @@ class TaskController {
                     continue;
                 }
 
+                $rawDesc = is_array($item) && isset($item['description']) && !is_array($item['description']) && !is_object($item['description'])
+                    ? trim((string)$item['description'])
+                    : '';
+                $subDesc = $rawDesc !== '' ? mb_substr($rawDesc, 0, 5000) : null;
                 $isDone = is_array($item) && !empty($item['is_done']) ? 1 : 0;
                 $pos = (is_array($item) && isset($item['position'])) ? (int)$item['position'] : $fallbackPos++;
 
@@ -730,7 +741,7 @@ class TaskController {
                     continue;
                 }
 
-                $stmtSub->execute([$taskId, $parentId, $title, $isDone, $pos, $createdSprintId]);
+                $stmtSub->execute([$taskId, $parentId, mb_substr($title, 0, 255), $subDesc, $isDone, $pos, $createdSprintId]);
                 $newSubId = (int)$db->lastInsertId();
                 $depthMap[$newSubId] = $depth;
 
@@ -1068,9 +1079,9 @@ class TaskController {
 
                 // Passe topologique : traite d'abord les racines et les nœuds dont le parent est déjà résolu
                 $pending = $flatIncoming;
-                $stmtUpClosed = $db->prepare("UPDATE subtasks SET title = ?, parent_id = ?, position = ? WHERE id = ? AND task_id = ?");
-                $stmtUpActive = $db->prepare("UPDATE subtasks SET title = ?, is_done = ?, parent_id = ?, position = ? WHERE id = ? AND task_id = ?");
-                $stmtIns = $db->prepare("INSERT INTO subtasks (task_id, parent_id, title, is_done, position, created_sprint_id) VALUES (?, ?, ?, ?, ?, ?)");
+                $stmtUpClosed = $db->prepare("UPDATE subtasks SET title = ?, description = ?, parent_id = ?, position = ? WHERE id = ? AND task_id = ?");
+                $stmtUpActive = $db->prepare("UPDATE subtasks SET title = ?, description = ?, is_done = ?, parent_id = ?, position = ? WHERE id = ? AND task_id = ?");
+                $stmtIns = $db->prepare("INSERT INTO subtasks (task_id, parent_id, title, description, is_done, position, created_sprint_id) VALUES (?, ?, ?, ?, ?, ?, ?)");
 
                 while (!empty($pending)) {
                     $nextPending = [];
@@ -1130,10 +1141,10 @@ class TaskController {
                         $progressed = true;
                         if ($stId && in_array($stId, $existingIds, true)) {
                             if ($isClosedSprint) {
-                                $stmtUpClosed->execute([$st['title'], $stParent, $st['position'], $stId, $id]);
+                                $stmtUpClosed->execute([$st['title'], $st['description'], $stParent, $st['position'], $stId, $id]);
                                 SubtaskStateHelper::setClosedSprintSubtaskDelta($db, $stId, $effectiveSprintId, $effectiveSprintNumber, $st['is_done']);
                             } else {
-                                $stmtUpActive->execute([$st['title'], $st['is_done'], $stParent, $st['position'], $stId, $id]);
+                                $stmtUpActive->execute([$st['title'], $st['description'], $st['is_done'], $stParent, $st['position'], $stId, $id]);
                             }
                             $keptIds[] = $stId;
                             $depthMap[$stId] = $depth;
@@ -1141,7 +1152,7 @@ class TaskController {
                             $tempIdMap[$st['temp_id']] = $stId;
                         } else {
                             $liveDone = $isClosedSprint ? 0 : $st['is_done'];
-                            $stmtIns->execute([$id, $stParent, $st['title'], $liveDone, $st['position'], $subtaskCreatedSprintId]);
+                            $stmtIns->execute([$id, $stParent, $st['title'], $st['description'], $liveDone, $st['position'], $subtaskCreatedSprintId]);
                             $newId = (int)$db->lastInsertId();
                             if ($isClosedSprint && $st['is_done'] === 1) {
                                 SubtaskStateHelper::setClosedSprintSubtaskDelta($db, $newId, $effectiveSprintId, $effectiveSprintNumber, 1);
@@ -1662,6 +1673,8 @@ class TaskController {
         if ($title === '' || mb_strlen($title) > 255) {
             Response::error('Titre de la sous-tâche requis (255 caractères max).', 400);
         }
+        $rawDesc = Request::string($body, 'description');
+        $description = $rawDesc !== '' ? mb_substr($rawDesc, 0, 5000) : null;
 
         $parentId = !empty($body['parent_id']) ? (int)$body['parent_id'] : null;
         if ($parentId) {
@@ -1702,8 +1715,8 @@ class TaskController {
         $maxPos = (int)($stmtPos->fetch()['max_pos'] ?? 0);
 
         $subCreatedSprintId = (int)$task['sprint_id'];
-        $stmtInsert = $db->prepare("INSERT INTO subtasks (task_id, parent_id, title, is_done, position, created_sprint_id) VALUES (?, ?, ?, 0, ?, ?)");
-        $stmtInsert->execute([$id, $parentId, $title, $maxPos + 1, $subCreatedSprintId]);
+        $stmtInsert = $db->prepare("INSERT INTO subtasks (task_id, parent_id, title, description, is_done, position, created_sprint_id) VALUES (?, ?, ?, ?, 0, ?, ?)");
+        $stmtInsert->execute([$id, $parentId, $title, $description, $maxPos + 1, $subCreatedSprintId]);
         $newSubtaskId = (int)$db->lastInsertId();
 
         $resolvedSubtasksMap = SubtaskStateHelper::fetchResolvedSubtasksForTasks(
@@ -1722,6 +1735,7 @@ class TaskController {
                 'task_id' => $id,
                 'parent_id' => $parentId,
                 'title' => $title,
+                'description' => $description,
                 'is_done' => 0,
                 'position' => $maxPos + 1,
                 'created_sprint_id' => $subCreatedSprintId,

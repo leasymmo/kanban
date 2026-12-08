@@ -14,6 +14,7 @@ interface SubtaskTreeEditorProps {
   onRemove: (tempId: string) => void;
   onToggle: (tempId: string) => void;
   onUpdateTitle: (tempId: string, title: string) => void;
+  onUpdateDescription: (tempId: string, description: string) => void;
   onReorderSiblings: (
     parentKey: string,
     draggedTempId: string,
@@ -21,6 +22,63 @@ interface SubtaskTreeEditorProps {
     position: 'before' | 'after'
   ) => void;
 }
+
+/**
+ * Zone de texte auto-extensible façon Notion/Todoist pour le détail inline d'une sous-tâche.
+ */
+const SubtaskDetailInlineInput: React.FC<{
+  value: string;
+  label: string;
+  onChange: (value: string) => void;
+}> = ({ value, label, onChange }) => {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const hasValue = value.trim().length > 0;
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+
+  return (
+    <div
+      className={`flex items-start gap-1.5 pl-[44px] pr-1 transition-all duration-150 ${
+        hasValue
+          ? 'mt-1'
+          : 'mt-1 max-h-24 opacity-100 sm:mt-0 sm:max-h-0 sm:opacity-0 sm:overflow-hidden sm:group-hover/sub:mt-1 sm:group-hover/sub:max-h-24 sm:group-hover/sub:opacity-100 sm:group-focus-within/sub:mt-1 sm:group-focus-within/sub:max-h-24 sm:group-focus-within/sub:opacity-100'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`text-[11px] font-semibold leading-[1.35] select-none shrink-0 ${
+          hasValue ? 'text-[var(--cdh-accent)]' : 'text-[var(--cdh-text-tertiary)]'
+        }`}
+      >
+        →
+      </span>
+      <textarea
+        ref={textareaRef}
+        rows={1}
+        aria-label={label}
+        placeholder="Ajouter un détail..."
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={(e) => {
+          e.currentTarget.style.height = 'auto';
+          e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            (e.target as HTMLElement).blur();
+          }
+        }}
+        className="flex-1 min-w-0 bg-transparent border-0 rounded-cdh-xs px-1 py-0 text-[11px] leading-[1.35] text-[var(--cdh-text-secondary)] placeholder:text-[var(--cdh-text-tertiary)] placeholder:italic resize-none overflow-hidden focus:outline-none focus:bg-[var(--cdh-surface-input)] focus:text-[var(--cdh-text-primary)] focus:ring-1 focus:ring-[var(--cdh-border-subtle)] select-text"
+      />
+    </div>
+  );
+};
 
 /**
  * Éditeur hiérarchique de sous-tâches avec glisser-déposer par Pointer Events (jusqu'à 4 niveaux).
@@ -34,6 +92,7 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
   onRemove,
   onToggle,
   onUpdateTitle,
+  onUpdateDescription,
   onReorderSiblings,
 }) => {
   const rootInputId = useId();
@@ -255,111 +314,119 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
                   if (target.closest('input, button, select, textarea, a')) return;
                   startSubtaskPointerDrag(e, sub.tempId, parentKey);
                 }}
-                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-cdh-lg border text-xs transition-all group/sub touch-pan-y ${theme.modalCardClass}`}
+                className={`flex flex-col px-2.5 py-1.5 rounded-cdh-lg border text-xs transition-all group/sub touch-pan-y ${theme.modalCardClass}`}
                 title={`${theme.label} — Glisser la poignée pour réordonner`}
               >
-                <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                  <button
-                    type="button"
-                    aria-label={`Réordonner « ${sub.title || 'sous-tâche'} »`}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      startSubtaskPointerDrag(e, sub.tempId, parentKey);
-                    }}
-                    className="p-0.5 -ml-0.5 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-text-primary)] cursor-grab active:cursor-grabbing shrink-0 touch-none rounded hover:bg-[var(--cdh-surface-control)]"
-                    title="Maintenir et glisser pour réordonner"
-                  >
-                    <GripVertical className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  </button>
-
-                  {depth === 0 ? (
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dotClass}`} />
-                  ) : (
-                    <CornerDownRight
-                      className={`w-3.5 h-3.5 shrink-0 ${theme.iconColorClass}`}
-                      strokeWidth={1.75}
-                    />
-                  )}
-
-                  <button
-                    type="button"
-                    aria-pressed={sub.is_done}
-                    aria-label={
-                      sub.is_done
-                        ? `Marquer « ${sub.title} » comme à faire`
-                        : `Marquer « ${sub.title} » comme terminée`
-                    }
-                    onClick={() => onToggle(sub.tempId)}
-                    className="flex items-center shrink-0 cursor-pointer"
-                  >
-                    <BlurredIconSwap
-                      active={sub.is_done}
-                      activeIcon={
-                        <CheckSquare
-                          className="w-4 h-4 text-[var(--cdh-success)]"
-                          strokeWidth={1.75}
-                        />
-                      }
-                      inactiveIcon={
-                        <Square
-                          className="w-4 h-4 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-text-secondary)]"
-                          strokeWidth={1.75}
-                        />
-                      }
-                    />
-                  </button>
-
-                  <input
-                    type="text"
-                    aria-label="Intitulé de la sous-étape"
-                    value={sub.title}
-                    onChange={(e) => onUpdateTitle(sub.tempId, e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        (e.target as HTMLElement).blur();
-                      }
-                    }}
-                    className={`flex-1 bg-transparent border-0 p-0 text-xs font-medium focus:outline-none focus:ring-0 min-w-0 select-text ${
-                      sub.is_done
-                        ? 'line-through text-[var(--cdh-text-tertiary)]'
-                        : 'text-[var(--cdh-text-primary)]'
-                    }`}
-                  />
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {sub.children.length > 0 && (
-                    <span className="text-[11px] font-semibold text-[var(--cdh-text-secondary)] bg-[var(--cdh-surface-control)] px-1.5 py-0.5 rounded-full tabular-nums">
-                      {sub.children.length}
-                    </span>
-                  )}
-
-                  {depth < 3 && (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-1 min-w-0">
                     <button
                       type="button"
-                      aria-label={`Ajouter une sous-étape à ${sub.title}`}
-                      onClick={() => {
-                        setActiveChildParentTempId(isAddingChildHere ? null : sub.tempId);
-                        setNewChildTitle('');
+                      aria-label={`Réordonner « ${sub.title || 'sous-tâche'} »`}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        startSubtaskPointerDrag(e, sub.tempId, parentKey);
                       }}
-                      className="p-1 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-accent)] hover:bg-[var(--cdh-accent-soft)] rounded-lg cursor-pointer transition-colors"
-                      title="Ajouter une sous-étape imbriquée"
+                      className="p-0.5 -ml-0.5 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-text-primary)] cursor-grab active:cursor-grabbing shrink-0 touch-none rounded hover:bg-[var(--cdh-surface-control)]"
+                      title="Maintenir et glisser pour réordonner"
                     >
-                      <CornerDownRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <GripVertical className="w-3.5 h-3.5" strokeWidth={1.75} />
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    aria-label={`Supprimer ${sub.title}`}
-                    onClick={() => onRemove(sub.tempId)}
-                    className="p-1 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] rounded-lg cursor-pointer transition-colors"
-                    title="Supprimer cette sous-tâche et ses sous-étapes"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  </button>
+                    {depth === 0 ? (
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dotClass}`} />
+                    ) : (
+                      <CornerDownRight
+                        className={`w-3.5 h-3.5 shrink-0 ${theme.iconColorClass}`}
+                        strokeWidth={1.75}
+                      />
+                    )}
+
+                    <button
+                      type="button"
+                      aria-pressed={sub.is_done}
+                      aria-label={
+                        sub.is_done
+                          ? `Marquer « ${sub.title} » comme à faire`
+                          : `Marquer « ${sub.title} » comme terminée`
+                      }
+                      onClick={() => onToggle(sub.tempId)}
+                      className="flex items-center shrink-0 cursor-pointer"
+                    >
+                      <BlurredIconSwap
+                        active={sub.is_done}
+                        activeIcon={
+                          <CheckSquare
+                            className="w-4 h-4 text-[var(--cdh-success)]"
+                            strokeWidth={1.75}
+                          />
+                        }
+                        inactiveIcon={
+                          <Square
+                            className="w-4 h-4 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-text-secondary)]"
+                            strokeWidth={1.75}
+                          />
+                        }
+                      />
+                    </button>
+
+                    <input
+                      type="text"
+                      aria-label="Intitulé de la sous-étape"
+                      value={sub.title}
+                      onChange={(e) => onUpdateTitle(sub.tempId, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          (e.target as HTMLElement).blur();
+                        }
+                      }}
+                      className={`flex-1 bg-transparent border-0 p-0 text-xs font-medium focus:outline-none focus:ring-0 min-w-0 select-text ${
+                        sub.is_done
+                          ? 'line-through text-[var(--cdh-text-tertiary)]'
+                          : 'text-[var(--cdh-text-primary)]'
+                      }`}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {sub.children.length > 0 && (
+                      <span className="text-[11px] font-semibold text-[var(--cdh-text-secondary)] bg-[var(--cdh-surface-control)] px-1.5 py-0.5 rounded-full tabular-nums">
+                        {sub.children.length}
+                      </span>
+                    )}
+
+                    {depth < 3 && (
+                      <button
+                        type="button"
+                        aria-label={`Ajouter une sous-étape à ${sub.title}`}
+                        onClick={() => {
+                          setActiveChildParentTempId(isAddingChildHere ? null : sub.tempId);
+                          setNewChildTitle('');
+                        }}
+                        className="p-1 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-accent)] hover:bg-[var(--cdh-accent-soft)] rounded-lg cursor-pointer transition-colors"
+                        title="Ajouter une sous-étape imbriquée"
+                      >
+                        <CornerDownRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      aria-label={`Supprimer ${sub.title}`}
+                      onClick={() => onRemove(sub.tempId)}
+                      className="p-1 text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] hover:bg-[var(--cdh-danger-soft)] rounded-lg cursor-pointer transition-colors"
+                      title="Supprimer cette sous-tâche et ses sous-étapes"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </button>
+                  </div>
                 </div>
+
+                <SubtaskDetailInlineInput
+                  value={sub.description}
+                  label={`Détail de « ${sub.title || 'sous-étape'} »`}
+                  onChange={(val) => onUpdateDescription(sub.tempId, val)}
+                />
               </div>
 
               {isDropAfter && (
@@ -428,7 +495,7 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
       </div>
 
       {nodes.length > 0 && (
-        <div ref={subtasksContainerRef} className="max-h-52 overflow-y-auto pr-1 py-0.5">
+        <div ref={subtasksContainerRef} className="max-h-60 overflow-y-auto pr-1 py-0.5">
           {renderSubtaskNodes(nodes, 'root', 0)}
         </div>
       )}

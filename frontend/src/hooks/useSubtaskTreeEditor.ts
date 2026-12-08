@@ -6,6 +6,7 @@ export interface ModalSubtaskNode {
   id?: number;
   tempId: string;
   title: string;
+  description: string;
   is_done: boolean;
   children: ModalSubtaskNode[];
 }
@@ -47,6 +48,7 @@ function mapFromHierarchical(nodes: HierarchicalSubtask[], depth = 0): ModalSubt
     id: n.id,
     tempId: `loaded-${n.id}-${idx}-${depth}`,
     title: n.title,
+    description: n.description || '',
     is_done: !!n.is_done,
     children: depth < 3 && n.children ? mapFromHierarchical(n.children, depth + 1) : [],
   }));
@@ -118,6 +120,7 @@ export function useSubtaskTreeEditor() {
       nodes.push({
         tempId: `voice-${now}-${idx}`,
         title: clean,
+        description: '',
         is_done: false,
         children: [],
       });
@@ -137,6 +140,7 @@ export function useSubtaskTreeEditor() {
       {
         tempId: `temp-${Date.now()}-${Math.random()}`,
         title: clean,
+        description: '',
         is_done: false,
         children: [],
       },
@@ -150,6 +154,7 @@ export function useSubtaskTreeEditor() {
     const newChild: ModalSubtaskNode = {
       tempId: `temp-${Date.now()}-${Math.random()}`,
       title: clean,
+      description: '',
       is_done: false,
       children: [],
     };
@@ -178,6 +183,12 @@ export function useSubtaskTreeEditor() {
   const updateSubtaskTitle = useCallback((tempId: string, title: string) => {
     setSubtaskTree((prev) =>
       updateTreeNodes(prev, (node) => (node.tempId === tempId ? { ...node, title } : node))
+    );
+  }, []);
+
+  const updateSubtaskDescription = useCallback((tempId: string, description: string) => {
+    setSubtaskTree((prev) =>
+      updateTreeNodes(prev, (node) => (node.tempId === tempId ? { ...node, description } : node))
     );
   }, []);
 
@@ -213,6 +224,7 @@ export function useSubtaskTreeEditor() {
           parent_id: parentDbId,
           parent_temp_id: parentDbId ? null : parentTempId,
           title: node.title.trim(),
+          description: node.description.trim() || null,
           is_done: node.is_done ? 1 : 0,
           position: pos++,
         });
@@ -236,6 +248,7 @@ export function useSubtaskTreeEditor() {
     removeSubtask,
     toggleSubtask,
     updateSubtaskTitle,
+    updateSubtaskDescription,
     reorderSiblings,
     flattenForSubmit,
   };

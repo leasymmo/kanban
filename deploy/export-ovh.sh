@@ -144,6 +144,9 @@ fi
 if [ -f "$PROJECT_ROOT/backend/database/migration_v18.sql" ]; then
     cp "$PROJECT_ROOT/backend/database/migration_v18.sql" "$BUILD_DIR/database/"
 fi
+if [ -f "$PROJECT_ROOT/backend/database/migration_v19.sql" ]; then
+    cp "$PROJECT_ROOT/backend/database/migration_v19.sql" "$BUILD_DIR/database/"
+fi
 
 # Si la seed de production existe localement dans .agents/notes/, on la copie aussi pour phpMyAdmin
 if [ -f "$PROJECT_ROOT/.agents/notes/seed-carredhotes.sql" ]; then

@@ -650,6 +650,24 @@ class Database {
                     $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v18_sprint_task_assignees']);
                 }
             }
+
+            if (!isset($appliedVersions['v19_subtask_description'])) {
+                $driver = (string)$db->getAttribute(PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $cols = $db->query("PRAGMA table_info(subtasks)")->fetchAll(PDO::FETCH_ASSOC);
+                    $existingCols = array_column($cols, 'name');
+                    if (!in_array('description', $existingCols, true)) {
+                        $db->exec("ALTER TABLE subtasks ADD COLUMN description TEXT NULL");
+                    }
+                    $db->prepare("INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v19_subtask_description']);
+                } else {
+                    $colsDesc = $db->query("SHOW COLUMNS FROM subtasks LIKE 'description'")->fetchAll();
+                    if (empty($colsDesc)) {
+                        $db->exec("ALTER TABLE `subtasks` ADD COLUMN `description` TEXT NULL AFTER `title`");
+                    }
+                    $db->prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)")->execute(['v19_subtask_description']);
+                }
+            }
         } catch (\Throwable $e) {
             error_log('Database::migrateSchema error: ' . $e->getMessage());
         }
