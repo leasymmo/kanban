@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback, useId, useMemo } from 'react';
 import { Task, User, Property, TaskPriority, VoiceDraftPayload } from '../types';
+import { useSubtaskTreeEditor } from '../hooks/useSubtaskTreeEditor';
+import { SubtaskTreeEditor } from './task-modal/SubtaskTreeEditor';
 import { ensureWhiteTextContrast } from '../utils/color';
 import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
 import { getTaskAssigneeIds, normalizeAssigneeIds } from '../utils/assignees';
-import { Avatar, Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
-import { Sparkles, Plus, Trash2, AlertCircle, Mic, Check, Lock, UserX } from 'lucide-react';
+import { AutoResizeTextarea, Avatar, Badge, Button, Modal, PropertySelectField, TaskMetaBar } from './ui';
+import { Sparkles, AlertCircle, Mic, Check, Lock, UserX } from 'lucide-react';
 
 interface MeetingQuickTaskModalProps {
   isOpen: boolean;
@@ -18,13 +20,6 @@ interface MeetingQuickTaskModalProps {
   initialDraft?: VoiceDraftPayload | null;
   voiceTranscript?: string | null;
   onSave: (taskData: any) => Promise<void>;
-}
-
-interface QuickSubtaskDraft {
-  id?: number;
-  temp_id: string;
-  title: string;
-  is_done?: number | boolean;
 }
 
 export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
@@ -49,7 +44,6 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
 
   const titleInputId = useId();
   const notesInputId = useId();
-  const subtaskInputId = useId();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -58,10 +52,24 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
   const [propertyId, setPropertyId] = useState<number | ''>('');
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<number[]>([]);
   const [dueDate, setDueDate] = useState('');
-  const [subtasks, setSubtasks] = useState<QuickSubtaskDraft[]>([]);
-  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const {
+    subtaskTree,
+    stats: subtaskStats,
+    initFromSubtasks,
+    initDraftSubtasks,
+    resetTree,
+    addRootSubtask,
+    addChildSubtask,
+    removeSubtask,
+    toggleSubtask,
+    updateSubtaskTitle,
+    updateSubtaskDescription,
+    reorderSiblings,
+    flattenForSubmit,
+  } = useSubtaskTreeEditor();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -74,14 +82,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       setPropertyId(editingTask.property_id || '');
       setSelectedPropertyIds(editingTask.property_id ? [editingTask.property_id] : []);
       setDueDate(editingTask.due_date ? editingTask.due_date.substring(0, 10) : '');
-      setSubtasks(
-        (editingTask.subtasks || []).map((st, idx) => ({
-          id: st.id,
-          temp_id: `edit-qst-${st.id}-${idx}`,
-          title: st.title,
-          is_done: st.is_done
-        }))
-      );
+      initFromSubtasks(editingTask.subtasks || []);
     } else if (initialDraft) {
       setTitle(initialDraft.title || '');
       setDescription(initialDraft.description || '');
@@ -108,16 +109,11 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       setPropertyId(validPropIds[0] ?? '');
       setSelectedPropertyIds(validPropIds);
       setDueDate(initialDraft.due_date ? initialDraft.due_date.substring(0, 10) : '');
-      const now = Date.now();
-      setSubtasks(
-        (initialDraft.subtasks || [])
-          .filter((st) => st.trim() !== '')
-          .map((st, idx) => ({
-            temp_id: `voice-qst-${now}-${idx}`,
-            title: st.trim(),
-            is_done: 0,
-          }))
-      );
+      if (initialDraft.subtasks && initialDraft.subtasks.length > 0) {
+        initDraftSubtasks(initialDraft.subtasks);
+      } else {
+        resetTree();
+      }
     } else {
       setTitle('');
       setDescription('');
@@ -126,11 +122,21 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
       setPropertyId('');
       setSelectedPropertyIds([]);
       setDueDate('');
-      setSubtasks([]);
+      resetTree();
     }
-    setNewSubtaskTitle('');
     setError(null);
-  }, [isOpen, editingTask, initialDraft, assignableUsers, properties, isAdmin, currentUser?.id]);
+  }, [
+    isOpen,
+    editingTask,
+    initialDraft,
+    assignableUsers,
+    properties,
+    isAdmin,
+    currentUser?.id,
+    initFromSubtasks,
+    initDraftSubtasks,
+    resetTree,
+  ]);
 
   const toggleProperty = useCallback((propId: number) => {
     setSelectedPropertyIds((prev) =>
@@ -143,20 +149,6 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
     [properties]
   );
   const handleSelectNoProperties = useCallback(() => setSelectedPropertyIds([]), []);
-
-  const handleAddSubtask = () => {
-    const clean = newSubtaskTitle.trim();
-    if (!clean) return;
-    setSubtasks((prev) => [
-      ...prev,
-      {
-        temp_id: `qst-${Date.now()}-${Math.random()}`,
-        title: clean,
-        is_done: 0
-      }
-    ]);
-    setNewSubtaskTitle('');
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,16 +167,6 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
     setError(null);
 
     try {
-      const formattedSubtasks = subtasks
-        .filter((st) => st.title.trim() !== '')
-        .map((st, idx) => ({
-          id: st.id,
-          temp_id: st.temp_id,
-          title: st.title.trim(),
-          is_done: st.is_done ? 1 : 0,
-          position: idx + 1
-        }));
-
       const payload: any = {
         sprint_id: sprintId,
         title: title.trim(),
@@ -194,7 +176,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         assigned_to: effectiveAssigneeIds[0] ?? null,
         assigned_to_ids: effectiveAssigneeIds,
         due_date: dueDate || null,
-        subtasks: formattedSubtasks
+        subtasks: flattenForSubmit()
       };
 
       if (isEdit && editingTask) {
@@ -357,15 +339,18 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         >
           Intitulé {isMultiCreate ? 'des tâches' : 'de la tâche'} *
         </label>
-        <input
+        <AutoResizeTextarea
           id={titleInputId}
-          type="text"
+          rows={1}
+          singleLine
+          enterAction="submit"
           autoFocus={!isEdit}
+          enterKeyHint="done"
           required
           placeholder="Ex: Contacter le serrurier, préparer devis propriétaire..."
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="w-full px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm font-medium text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
+          className="w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm leading-snug font-medium text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
         />
       </div>
 
@@ -474,80 +459,28 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         >
           Notes
         </label>
-        <textarea
+        <AutoResizeTextarea
           id={notesInputId}
           rows={2}
           placeholder="Précisions actées pendant la réunion..."
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          className="w-full px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
+          className="w-full px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
         />
       </div>
 
-      <div className="pt-2.5 border-t border-[var(--cdh-border-hairline)] space-y-2">
-        <div className="flex items-center justify-between">
-          <label
-            htmlFor={subtaskInputId}
-            className="text-[11px] font-bold text-[var(--cdh-text-secondary)] uppercase tracking-wider"
-          >
-            Sous-tâches
-          </label>
-          {subtasks.length > 0 && (
-            <span className="text-[11px] text-[var(--cdh-text-secondary)] font-semibold bg-[var(--cdh-surface-control)] px-2 py-0.5 rounded-full tabular-nums">
-              {subtasks.length} étape{subtasks.length > 1 ? 's' : ''}
-            </span>
-          )}
-        </div>
-
-        {subtasks.length > 0 && (
-          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 py-0.5">
-            {subtasks.map((st) => (
-              <div
-                key={st.temp_id}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-cdh-md bg-[var(--cdh-surface-card)] border border-[var(--cdh-border-hairline)] text-xs"
-              >
-                <span className="text-[var(--cdh-text-primary)] font-medium truncate">{st.title}</span>
-                <button
-                  type="button"
-                  aria-label={`Retirer l'étape ${st.title}`}
-                  onClick={() => setSubtasks((prev) => prev.filter((item) => item.temp_id !== st.temp_id))}
-                  className="text-[var(--cdh-text-tertiary)] hover:text-[var(--cdh-danger)] cursor-pointer shrink-0 p-0.5 rounded"
-                  title="Retirer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center gap-2">
-          <input
-            id={subtaskInputId}
-            type="text"
-            placeholder="Ajouter une étape..."
-            value={newSubtaskTitle}
-            onChange={(e) => setNewSubtaskTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAddSubtask();
-              }
-            }}
-            className="flex-1 min-w-0 px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-xs text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={handleAddSubtask}
-            leftIcon={<Plus className="w-3.5 h-3.5" strokeWidth={2} />}
-            className="shrink-0"
-          >
-            Ajouter
-          </Button>
-        </div>
-      </div>
+      <SubtaskTreeEditor
+        nodes={subtaskTree}
+        stats={subtaskStats}
+        isOpen={isOpen}
+        onAddRoot={addRootSubtask}
+        onAddChild={addChildSubtask}
+        onRemove={removeSubtask}
+        onToggle={toggleSubtask}
+        onUpdateTitle={updateSubtaskTitle}
+        onUpdateDescription={updateSubtaskDescription}
+        onReorderSiblings={reorderSiblings}
+      />
 
       <PropertySelectField
         isEdit={isEdit}
