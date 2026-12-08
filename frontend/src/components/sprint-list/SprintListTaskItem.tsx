@@ -33,7 +33,6 @@ interface SprintListTaskItemProps {
   onEditTask: (task: Task) => void;
   onDeleteTask: (id: number) => void;
   onToggleSubtask: (subtaskId: number) => void;
-  onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus: (taskId: number, newStatus: TaskStatus) => void;
   onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
@@ -61,7 +60,6 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
     onEditTask,
     onDeleteTask,
     onToggleSubtask,
-    onAddSubtask,
     onUpdateStatus,
     onAssignTask,
     onQuickUpdateTask,
@@ -385,7 +383,6 @@ export const SprintListTaskItem: React.FC<SprintListTaskItemProps> = React.memo(
                   onEditTask={onEditTask}
                   onDeleteTask={onDeleteTask}
                   onToggleSubtask={onToggleSubtask}
-                  onAddSubtask={onAddSubtask}
                   onUpdateStatus={onUpdateStatus}
                   onAssignTask={onAssignTask}
                   onQuickUpdateTask={onQuickUpdateTask}

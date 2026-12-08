@@ -438,7 +438,6 @@ export const App: React.FC = () => {
     restoreDeletedTask,
     requeueDeletedTask,
     toggleSubtask,
-    addSubtask,
     toggleStar,
   } = useSprintTasks({
     currentSprintId,
@@ -1386,7 +1385,6 @@ export const App: React.FC = () => {
                 onEditTask={handleEditTask}
                 onDeleteTask={deleteTask}
                 onToggleSubtask={toggleSubtask}
-                onAddSubtask={addSubtask}
                 onUpdateStatus={updateTaskStatus}
                 onAssignTask={assignTask}
                 onQuickUpdateTask={quickUpdateTask}

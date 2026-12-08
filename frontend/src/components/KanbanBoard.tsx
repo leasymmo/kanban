@@ -24,7 +24,6 @@ interface KanbanBoardProps {
   onEditTask: (task: Task) => void;
   onDeleteTask: (id: number) => void;
   onToggleSubtask: (subtaskId: number) => void;
-  onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus: (taskId: number, newStatus: TaskStatus) => void;
   onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
@@ -77,7 +76,6 @@ interface KanbanColumnViewProps {
   onEditTask: (task: Task) => void;
   onDeleteTask: (id: number) => void;
   onToggleSubtask: (subtaskId: number) => void;
-  onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus: (taskId: number, newStatus: TaskStatus) => void;
   onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
@@ -110,7 +108,6 @@ const KanbanColumnView: React.FC<KanbanColumnViewProps> = React.memo(({
   onEditTask,
   onDeleteTask,
   onToggleSubtask,
-  onAddSubtask,
   onUpdateStatus,
   onAssignTask,
   onQuickUpdateTask,
@@ -183,7 +180,6 @@ const KanbanColumnView: React.FC<KanbanColumnViewProps> = React.memo(({
                   onEdit={onEditTask}
                   onDelete={onDeleteTask}
                   onToggleSubtask={onToggleSubtask}
-                  onAddSubtask={onAddSubtask}
                   onUpdateStatus={onUpdateStatus}
                   onAssignTask={onAssignTask}
                   onQuickUpdateTask={onQuickUpdateTask}
@@ -236,7 +232,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onEditTask,
   onDeleteTask,
   onToggleSubtask,
-  onAddSubtask,
   onUpdateStatus,
   onAssignTask,
   onQuickUpdateTask,
@@ -410,7 +405,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
               onEditTask={onEditTask}
               onDeleteTask={onDeleteTask}
               onToggleSubtask={onToggleSubtask}
-              onAddSubtask={onAddSubtask}
               onUpdateStatus={onUpdateStatus}
               onAssignTask={onAssignTask}
               onQuickUpdateTask={onQuickUpdateTask}

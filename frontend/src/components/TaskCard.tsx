@@ -23,7 +23,6 @@ interface TaskCardProps {
   onEdit: (task: Task) => void;
   onDelete: (id: number) => void;
   onToggleSubtask: (subtaskId: number) => void;
-  onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus?: (taskId: number, newStatus: TaskStatus) => void;
   onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
@@ -45,7 +44,6 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
   onEdit,
   onDelete,
   onToggleSubtask,
-  onAddSubtask,
   onUpdateStatus,
   onAssignTask,
   onQuickUpdateTask,
@@ -456,11 +454,9 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
                   {(hasOpenedSubtasks || showSubtasks) && (
                     <div className="mt-2.5 space-y-1.5 max-h-56 overflow-y-auto pr-1">
                       <TaskSubtaskTree
-                        taskId={task.id}
                         nodes={hierarchicalSubtasks}
                         canModify={canModify}
                         onToggleSubtask={onToggleSubtask}
-                        onAddSubtask={onAddSubtask}
                         compact
                       />
                     </div>

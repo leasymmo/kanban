@@ -16,7 +16,6 @@ interface SprintListExpandedDetailsProps {
   onEditTask: (task: Task) => void;
   onDeleteTask: (id: number) => void;
   onToggleSubtask: (subtaskId: number) => void;
-  onAddSubtask?: (taskId: number, title: string, parentId?: number | null) => Promise<void>;
   onUpdateStatus: (taskId: number, newStatus: TaskStatus) => void;
   onAssignTask?: (taskId: number, userIdOrIds: number | number[] | null) => void;
   onQuickUpdateTask?: (taskId: number, patch: { priority?: TaskPriority; due_date?: string | null }) => void;
@@ -37,7 +36,6 @@ export const SprintListExpandedDetails: React.FC<SprintListExpandedDetailsProps>
     onEditTask,
     onDeleteTask,
     onToggleSubtask,
-    onAddSubtask,
     onUpdateStatus,
     onAssignTask,
     onQuickUpdateTask,
@@ -131,11 +129,9 @@ export const SprintListExpandedDetails: React.FC<SprintListExpandedDetailsProps>
                 <ProgressBar value={percent} label="Sous-tâches" />
                 <div className="space-y-1 max-h-52 overflow-y-auto pr-1 pt-0.5">
                   <TaskSubtaskTree
-                    taskId={task.id}
                     nodes={hierarchicalSubtasks}
                     canModify={canModify}
                     onToggleSubtask={onToggleSubtask}
-                    onAddSubtask={onAddSubtask}
                     compact
                   />
                 </div>
