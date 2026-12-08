@@ -413,9 +413,10 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
               {sub.children.length > 0 && renderSubtaskNodes(sub.children, sub.tempId, depth + 1)}
 
               {isAddingChildHere && (
-                <div className={`${childTheme.branchClass} flex items-center gap-2 py-1`}>
-                  <input
-                    type="text"
+                <div className={`${childTheme.branchClass} flex items-start gap-2 py-1`}>
+                  <AutoResizeTextarea
+                    rows={1}
+                    singleLine
                     autoFocus
                     placeholder="Nouvelle sous-étape..."
                     value={newChildTitle}
@@ -428,7 +429,7 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
                         setActiveChildParentTempId(null);
                       }
                     }}
-                    className="flex-1 min-w-0 px-2.5 py-1 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-sm text-xs text-[var(--cdh-text-primary)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:border-[var(--cdh-border-focus)] focus:outline-none"
+                    className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-2.5 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-sm text-xs leading-snug text-[var(--cdh-text-primary)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:border-[var(--cdh-border-focus)] focus:outline-none"
                   />
                   <Button
                     type="button"
@@ -477,10 +478,11 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-2">
-        <input
+      <div className="flex items-start gap-2">
+        <AutoResizeTextarea
           id={rootInputId}
-          type="text"
+          rows={1}
+          singleLine
           placeholder="Ajouter une étape..."
           value={newRootTitle}
           onChange={(e) => setNewRootTitle(e.target.value)}
@@ -490,7 +492,7 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
               handleAddRoot();
             }
           }}
-          className="flex-1 min-w-0 px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-xs text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
+          className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-xs leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
         />
         <Button
           type="button"
