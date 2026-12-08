@@ -472,7 +472,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 pt-[10vh] sm:pt-[14vh] animate-fade-in motion-reduce:animate-none"
+      className="fixed inset-0 z-50 bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] flex items-start justify-center p-3 sm:p-6 pt-[10vh] sm:pt-[14vh] animate-fade-in motion-reduce:animate-none"
       onClick={onClose}
     >
       <div
@@ -482,9 +482,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         aria-label="Palette de commandes"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl bg-[var(--cdh-surface-elevated)] backdrop-blur-2xl rounded-cdh-2xl border border-[var(--cdh-border-hairline)] shadow-[var(--cdh-shadow-elevated)] overflow-hidden flex flex-col max-h-[70vh] animate-modal-in motion-reduce:animate-none focus:outline-none"
+        className="cdh-glass-overlay bg-[var(--cdh-surface-elevated)] w-full max-w-xl rounded-cdh-2xl overflow-hidden flex flex-col max-h-[70vh] animate-modal-in motion-reduce:animate-none focus:outline-none"
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--cdh-border-hairline)]">
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--cdh-border-hairline)] bg-[var(--cdh-surface-card)]/50">
           <Search className="w-4 h-4 text-[var(--cdh-accent)] shrink-0" strokeWidth={2.2} />
           <input
             ref={inputRef}
@@ -495,7 +495,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             placeholder="Aller vers, filtrer un associé, changer de sprint ou créer…"
             className="w-full bg-transparent text-[13.5px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none"
           />
-          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono rounded bg-[var(--cdh-surface-control)] border border-[var(--cdh-border-hairline)] text-[var(--cdh-text-tertiary)] shrink-0">
+          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium rounded bg-[var(--cdh-surface-card)] border border-[var(--cdh-border-subtle)] text-[var(--cdh-text-secondary)] shadow-2xs shrink-0">
             Esc
           </kbd>
         </div>
@@ -528,7 +528,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-6 h-6 rounded-cdh-sm bg-[var(--cdh-surface-control)] flex items-center justify-center shrink-0">
+                          <span
+                            className={`w-6 h-6 rounded-cdh-sm flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected
+                                ? 'bg-[var(--cdh-surface-card)] text-[var(--cdh-accent)] shadow-2xs border border-[var(--cdh-border-hairline)]'
+                                : 'bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)]'
+                            }`}
+                          >
                             {item.icon}
                           </span>
                           <span className="text-[13px] font-medium truncate text-[var(--cdh-text-primary)]">
@@ -537,7 +543,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {item.hint && (
-                            <span className="text-[11px] font-medium text-[var(--cdh-text-tertiary)] max-w-[140px] truncate">
+                            <span
+                              className={
+                                item.active
+                                  ? 'px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--cdh-accent-soft)] text-[var(--cdh-info)] max-w-[140px] truncate'
+                                  : 'text-[11px] font-medium text-[var(--cdh-text-secondary)] max-w-[140px] truncate'
+                              }
+                            >
                               {item.hint}
                             </span>
                           )}
@@ -554,7 +566,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           )}
         </div>
 
-        <div className="hidden sm:flex items-center justify-between px-4 py-2 border-t border-[var(--cdh-border-hairline)] bg-[var(--cdh-surface-control)]/45 text-[11px] text-[var(--cdh-text-tertiary)]">
+        <div className="hidden sm:flex items-center justify-between px-4 py-2 border-t border-[var(--cdh-border-hairline)] bg-[var(--cdh-surface-control)]/45 text-[11px] text-[var(--cdh-text-secondary)]">
           <span>↑↓ Naviguer • Entrée Exécuter</span>
           <span>⌘K / Ctrl+K</span>
         </div>

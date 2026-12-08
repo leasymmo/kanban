@@ -38,6 +38,7 @@
   --cdh-surface-chrome: rgba(255, 255, 255, 0.74);
   --cdh-surface-overlay: rgba(255, 255, 255, 0.88);
   --cdh-surface-popover: rgba(255, 255, 255, 0.94);
+  --cdh-surface-elevated: rgba(255, 255, 255, 0.94);
   --cdh-surface-control: rgba(118, 118, 128, 0.11);
   --cdh-surface-control-hover: rgba(118, 118, 128, 0.17);
   --cdh-surface-input: rgba(255, 255, 255, 0.92);
@@ -88,6 +89,7 @@
   --cdh-shadow-card-hover: 0 4px 10px rgba(15, 23, 42, 0.06), 0 12px 28px rgba(15, 23, 42, 0.06);
   --cdh-shadow-glass: 0 8px 30px rgba(15, 23, 42, 0.05), inset 0 1px 0 var(--cdh-border-highlight);
   --cdh-shadow-overlay: 0 16px 48px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06), inset 0 1px 0 var(--cdh-border-highlight);
+  --cdh-shadow-elevated: 0 18px 44px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.06), inset 0 1px 0 var(--cdh-border-highlight);
 
   /* --- Noyau Cristal Dock --- */
   --cdh-dock-bg: rgba(255, 255, 255, 0.89);
@@ -154,6 +156,7 @@
   --cdh-surface-chrome: rgba(20, 25, 36, 0.74);
   --cdh-surface-overlay: rgba(26, 32, 46, 0.88);
   --cdh-surface-popover: rgba(26, 32, 46, 0.94);
+  --cdh-surface-elevated: rgba(32, 39, 55, 0.95);
   --cdh-surface-control: rgba(255, 255, 255, 0.09);
   --cdh-surface-control-hover: rgba(255, 255, 255, 0.15);
   --cdh-surface-input: rgba(255, 255, 255, 0.07);
@@ -188,6 +191,7 @@
   --cdh-shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --cdh-shadow-glass: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 var(--cdh-border-highlight);
   --cdh-shadow-overlay: 0 20px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--cdh-border-highlight);
+  --cdh-shadow-elevated: 0 22px 54px -12px rgba(0, 0, 0, 0.58), 0 6px 16px -4px rgba(0, 0, 0, 0.34), inset 0 1px 0 var(--cdh-border-highlight);
 
   /* --- Noyau Cristal Dock --- */
   --cdh-dock-bg: rgba(22, 29, 44, 0.88);
