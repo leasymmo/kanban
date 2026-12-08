@@ -11,6 +11,8 @@ export type { AvatarCropperHandle } from './AvatarCropper';
 
 export { Input, SearchInput } from './Input';
 export type { InputProps, SearchInputProps } from './Input';
+export { AutoResizeTextarea } from './AutoResizeTextarea';
+export type { AutoResizeTextareaProps } from './AutoResizeTextarea';
 
 export { Modal } from './Modal';
 export type { ModalProps } from './Modal';
