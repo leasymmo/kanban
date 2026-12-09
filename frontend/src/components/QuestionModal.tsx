@@ -420,7 +420,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           enterKeyHint="done"
           required
           maxLength={255}
-          placeholder="Ex: Choix du prestataire serrurerie, point propriétaire..."
+          placeholder="Ex: Choix prestataire, devis..."
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           className="w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm leading-snug text-[var(--cdh-text-primary)] font-medium placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"

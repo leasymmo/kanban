@@ -3,10 +3,9 @@ import { PaginationMeta, Question, Sprint, User } from '../../types';
 import { hasFinalDecision } from '../../utils/questions';
 import { ensureWhiteTextContrast } from '../../utils/color';
 import { getScrollBehavior } from '../../utils/taskMotion';
-import { AutoResizeTextarea, Avatar, Badge, InfiniteScrollSentinel, useConfirm } from '../ui';
+import { AutoResizeTextarea, Avatar, Badge, Button, InfiniteScrollSentinel, useConfirm } from '../ui';
 import { MeetingSectionShell } from './MeetingSectionShell';
 import {
-  Check,
   CheckCircle2,
   ChevronDown,
   Edit3,
@@ -140,15 +139,6 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
               {hasFinalAnswer && !isDirty && (
                 <Badge variant="success">Enregistrée ✓</Badge>
               )}
-              {isDirty && hasFinalAnswer && (
-                <button
-                  type="button"
-                  onClick={() => onResetDecisionInput(q.id)}
-                  className="text-[11px] font-semibold text-[var(--cdh-text-secondary)] hover:text-[var(--cdh-text-primary)] cursor-pointer"
-                >
-                  Annuler
-                </button>
-              )}
               {hasFinalAnswer && (
                 <button
                   type="button"
@@ -161,42 +151,50 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
             </div>
           </div>
 
-          <div className="flex items-start gap-2">
+          <div className="space-y-1.5">
             <AutoResizeTextarea
               id={`meeting-decision-${q.id}`}
               ref={(el) => registerInputRef(q.id, el)}
               rows={1}
               singleLine
               aria-label={`Réponse définitive pour : ${q.title}`}
-              placeholder="Saisissez la décision et appuyez sur Entrée…"
+              placeholder="Saisissez la décision…"
               value={currentInput}
               onChange={(e) => onChangeDecisionInput(q.id, e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Escape' && isDirty) {
+                  onResetDecisionInput(q.id);
+                } else if (e.key === 'Enter') {
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   e.preventDefault();
                   onSaveDecision(q.id, true);
                 }
               }}
-              className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-[13px] leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none focus:border-[var(--cdh-border-focus)]"
+              className="w-full min-h-[38px] sm:min-h-[34px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-[13px] leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none focus:border-[var(--cdh-border-focus)]"
             />
 
-            {(!hasFinalAnswer || isDirty) && (
-              <button
-                type="button"
-                disabled={!trimmedInput || isSubmitting}
-                onClick={() => onSaveDecision(q.id, true)}
-                className="min-h-[38px] sm:min-h-[34px] px-3.5 bg-[var(--cdh-success)] hover:opacity-90 disabled:opacity-45 text-white rounded-cdh-md text-[12px] font-bold shadow-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-opacity"
-              >
-                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />
-                <span>
-                  {isSubmitting
-                    ? '...'
-                    : hasFinalAnswer
-                    ? 'Mettre à jour'
-                    : 'Acter'}
-                </span>
-              </button>
+            {isDirty && (
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={() => onResetDecisionInput(q.id)}
+                >
+                  Annuler
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={!trimmedInput || isSubmitting}
+                  isLoading={isSubmitting}
+                  onClick={() => onSaveDecision(q.id, true)}
+                >
+                  Enregistrer
+                </Button>
+              </div>
             )}
           </div>
         </div>

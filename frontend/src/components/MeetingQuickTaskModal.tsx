@@ -496,7 +496,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
           autoFocus={!isEdit}
           enterKeyHint="done"
           required
-          placeholder="Ex: Contacter le serrurier, préparer devis propriétaire..."
+          placeholder="Ex: Contacter le serrurier..."
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           className="w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm leading-snug font-medium text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"

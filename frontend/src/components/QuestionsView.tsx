@@ -19,7 +19,6 @@ import {
   HelpCircle,
   Edit3,
   Trash2,
-  Send,
   CheckCircle2,
 } from 'lucide-react';
 
@@ -314,35 +313,46 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
           )}
 
           {canReply && (
-            <div className="flex items-start gap-1.5">
+            <div className="space-y-1.5">
               <AutoResizeTextarea
                 rows={1}
                 singleLine
                 aria-label={`Répondre à : ${q.title}`}
-                placeholder="Ajouter une réponse (facultatif)..."
+                placeholder="Ajouter une réponse..."
                 value={newAnswerDraft}
                 onChange={(e) => onChangeNewAnswerDraft(q.id, e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Escape' && newAnswerDraft) {
+                    onChangeNewAnswerDraft(q.id, '');
+                  } else if (e.key === 'Enter') {
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     e.preventDefault();
                     onSendAnswer(q.id);
                   }
                 }}
-                className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-2 border border-[var(--cdh-border-subtle)] rounded-cdh-md text-xs leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] bg-[var(--cdh-surface-input)] focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)]"
+                className="w-full min-h-[38px] sm:min-h-[34px] px-3 py-2 border border-[var(--cdh-border-subtle)] rounded-cdh-md text-xs leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] bg-[var(--cdh-surface-input)] focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)]"
               />
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!newAnswerDraft.trim() || isSubmittingAnswer}
-                isLoading={isSubmittingAnswer}
-                onClick={() => onSendAnswer(q.id)}
-                aria-label="Envoyer la réponse"
-                leftIcon={<Send className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />}
-                className="min-h-[38px] sm:min-h-[34px] shrink-0"
-              >
-                <span className="hidden sm:inline">Répondre</span>
-              </Button>
+              {newAnswerDraft.length > 0 && (
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSubmittingAnswer}
+                    onClick={() => onChangeNewAnswerDraft(q.id, '')}
+                  >
+                    Annuler
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={!newAnswerDraft.trim() || isSubmittingAnswer}
+                    isLoading={isSubmittingAnswer}
+                    onClick={() => onSendAnswer(q.id)}
+                  >
+                    Enregistrer
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>
