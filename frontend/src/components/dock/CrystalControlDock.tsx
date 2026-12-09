@@ -871,7 +871,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
           } catch {
             // vibrate optionnel
           }
-          playSound('tab', { dir: 1 });
+          playSound('tab', { dir: 1, up: true });
           action.run();
         } else if (dy <= -MOBILE_SWIPE_ENGAGE_PX) {
           playSound('boundary');

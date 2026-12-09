@@ -36,6 +36,8 @@ export interface PlaySoundOptions {
   closing?: boolean;
   /** Direction d'onglet (+1 suivant, -1 précédent). */
   dir?: 1 | -1;
+  /** Slide vertical vers le haut (ouverture de modal contextuelle). */
+  up?: boolean;
 }
 
 export const DEFAULT_SOUND_ENABLED = true;
@@ -221,6 +223,7 @@ class SilkWaterSoundEngine {
     gainVal?: number;
     delay?: number;
     lowpass?: number;
+    q?: number;
   }): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
@@ -233,6 +236,7 @@ class SilkWaterSoundEngine {
       gainVal = 0.22,
       delay = 0,
       lowpass = 1750,
+      q = 1.0,
     } = params;
 
     const t0 = ctx.currentTime + delay;
@@ -248,6 +252,7 @@ class SilkWaterSoundEngine {
 
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(lowpass, t0);
+    lp.Q.setValueAtTime(q, t0);
 
     gain.gain.setValueAtTime(0.001, t0);
     gain.gain.exponentialRampToValueAtTime(Math.max(0.002, gainVal), t0 + Math.max(0.003, attack));
@@ -394,18 +399,29 @@ class SilkWaterSoundEngine {
         });
         break;
 
-      case 'tab':
-        this.scheduleNoise({ filterType: 'lowpass', freq: 1100, endFreq: 600, duration: 0.13, gainVal: 0.08 });
+      case 'tab': {
+        const isUp = Boolean(opts.up);
+        const startFreq = isUp ? 300 : dir > 0 ? 260 : 480;
+        const endFreq = isUp ? 780 : dir > 0 ? 640 : 290;
         this.scheduleTone({
-          freq: dir > 0 ? 392 : 440,
-          endFreq: dir > 0 ? 440 : 392,
-          delay: 0.02,
-          attack: 0.012,
-          decay: 0.11,
-          gainVal: 0.18,
-          lowpass: 1500,
+          freq: startFreq,
+          endFreq,
+          attack: 0.005,
+          decay: 0.06,
+          gainVal: 0.25,
+          lowpass: 1400,
+          q: 3.2,
+        });
+        this.scheduleTone({
+          freq: endFreq,
+          attack: 0.004,
+          decay: 0.065,
+          gainVal: 0.12,
+          delay: 0.042,
+          lowpass: 1850,
         });
         break;
+      }
 
       case 'dockOpen':
         this.scheduleTone({ freq: 523.25, endFreq: 659.25, attack: 0.012, decay: 0.11, gainVal: 0.15, lowpass: 1500 });
@@ -420,7 +436,8 @@ class SilkWaterSoundEngine {
         break;
 
       case 'swipeArm':
-        this.scheduleTone({ freq: 620, attack: 0.008, decay: 0.04, gainVal: 0.09, lowpass: 1300 });
+        this.scheduleNoise({ filterType: 'bandpass', freq: 1100, Q: 3.5, duration: 0.018, gainVal: 0.06 });
+        this.scheduleTone({ freq: 520, endFreq: 680, attack: 0.003, decay: 0.022, gainVal: 0.08, lowpass: 1500 });
         break;
 
       case 'boundary':
