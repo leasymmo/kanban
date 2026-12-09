@@ -96,7 +96,7 @@ const CommandPaletteModal = React.lazy(() =>
 );
 
 function sortProperties(list: Property[]): Property[] {
-  return [...list].sort(
+  return list.toSorted(
     (a, b) =>
       Number(b.is_active) - Number(a.is_active) ||
       (a.position ?? 0) - (b.position ?? 0) ||

@@ -127,7 +127,7 @@ export function isTaskOverdue(dueDate?: string | null, status?: Task['status']):
  * en conservant les positions relatives des tâches masquées par les filtres.
  */
 export function reorderTasksInSubset(tasks: Task[], orderedSubsetIds: number[]): Task[] {
-  const sorted = [...tasks].sort((a, b) => (a.position - b.position) || (a.id - b.id));
+  const sorted = tasks.toSorted((a, b) => (a.position - b.position) || (a.id - b.id));
   const byId = new Map(sorted.map(t => [t.id, t]));
   const uniqueValidIds = Array.from(new Set(orderedSubsetIds)).filter(id => byId.has(id));
   const subsetSet = new Set(uniqueValidIds);
