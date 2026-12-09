@@ -144,6 +144,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   const mobileTrayRef = useRef<HTMLDivElement>(null);
   const wingLeftRef = useRef<HTMLDivElement>(null);
   const wingRightRef = useRef<HTMLDivElement>(null);
+  const wingUpRef = useRef<HTMLDivElement>(null);
   const rimFlashRef = useRef<HTMLSpanElement>(null);
   const satRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const orbMagnetRef = useMagnetElement(0.28, 4.5, !isDesktop);
@@ -160,17 +161,50 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   const [isHolding, setIsHolding] = useState<boolean>(false);
   const [scrubTargetId, setScrubTargetId] = useState<string | null>(null);
   const [swipePreview, setSwipePreview] = useState<{
+    direction: 'horizontal' | 'up';
     label: string;
     color: string;
     atBoundary: boolean;
     armed: boolean;
     leftLit: boolean;
     rightLit: boolean;
+    upLit: boolean;
   } | null>(null);
+
+  const swipeUpAction = useMemo(() => {
+    if (activeTab === 'tasks') {
+      return {
+        available: canWrite,
+        label: canWrite ? 'Nouvelle tâche' : 'Lecture seule',
+        color: '#2563eb',
+        run: onQuickAddTask,
+      };
+    }
+    if (activeTab === 'questions') {
+      return {
+        available: canWrite,
+        label: canWrite ? 'Nouvelle question' : 'Lecture seule',
+        color: '#d97706',
+        run: onQuickAddQuestion,
+      };
+    }
+    const canAddPending = Boolean(
+      canWrite && meetingState?.showAddPendingTask && meetingState?.onAddPendingTask
+    );
+    return {
+      available: canAddPending,
+      label: canAddPending ? 'Tâche en attente' : 'Lecture seule',
+      color: '#0ea5e9',
+      run: meetingState?.onAddPendingTask,
+    };
+  }, [activeTab, canWrite, onQuickAddTask, onQuickAddQuestion, meetingState]);
+
+  const swipeUpActionRef = useRef(swipeUpAction);
+  swipeUpActionRef.current = swipeUpAction;
 
   const pressStateRef = useRef<{
     active: boolean;
-    mode: 'pending' | 'swipe' | 'hold' | 'cancelled';
+    mode: 'pending' | 'swipe' | 'swipe-up' | 'hold' | 'cancelled';
     pointerId: number | null;
     startX: number;
     startY: number;
@@ -570,6 +604,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       }
 
       const nextPreview = {
+        direction: 'horizontal' as const,
         label: atBoundary
           ? curIdx === 0
             ? 'Début (Tâches)'
@@ -580,14 +615,66 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
         armed,
         leftLit: armed && tabDir === -1,
         rightLit: armed && tabDir === 1,
+        upLit: false,
       };
       setSwipePreview((prev) =>
         prev &&
+        prev.direction === nextPreview.direction &&
         prev.label === nextPreview.label &&
         prev.color === nextPreview.color &&
         prev.armed === nextPreview.armed &&
         prev.leftLit === nextPreview.leftLit &&
-        prev.rightLit === nextPreview.rightLit
+        prev.rightLit === nextPreview.rightLit &&
+        prev.upLit === nextPreview.upLit
+          ? prev
+          : nextPreview
+      );
+    };
+
+    const updateSwipeUpVisuals = (dy: number) => {
+      const st = pressStateRef.current;
+      const action = swipeUpActionRef.current;
+      const armed = action.available && dy <= -MOBILE_SWIPE_COMMIT_PX;
+
+      if (armed && !st.crossedTarget) {
+        st.crossedTarget = true;
+        playSound('swipeArm');
+        try {
+          navigator.vibrate?.(8);
+        } catch {
+          // vibrate optionnel
+        }
+      } else if (!armed) {
+        st.crossedTarget = false;
+      }
+
+      if (!reduceMotion() && orbMagnetRef.current) {
+        const clampedDy = action.available
+          ? Math.max(-28, Math.min(0, dy * 0.42))
+          : Math.max(-14, Math.min(0, dy * 0.22));
+        gsap.set(orbMagnetRef.current, {
+          y: clampedDy,
+          scale: armed ? 1.04 : 0.96,
+        });
+      }
+
+      const nextPreview = {
+        direction: 'up' as const,
+        label: action.label,
+        color: action.available ? action.color : '#94a3b8',
+        atBoundary: !action.available,
+        armed,
+        leftLit: false,
+        rightLit: false,
+        upLit: armed,
+      };
+      setSwipePreview((prev) =>
+        prev &&
+        prev.direction === nextPreview.direction &&
+        prev.label === nextPreview.label &&
+        prev.color === nextPreview.color &&
+        prev.armed === nextPreview.armed &&
+        prev.upLit === nextPreview.upLit
           ? prev
           : nextPreview
       );
@@ -622,6 +709,25 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
           return;
         }
 
+        if (
+          elapsed < MOBILE_HOLD_DURATION_MS &&
+          dy <= -MOBILE_SWIPE_ENGAGE_PX &&
+          Math.abs(dy) > Math.abs(dx) * 1.1
+        ) {
+          if (st.holdTimer !== null) {
+            window.clearTimeout(st.holdTimer);
+            st.holdTimer = null;
+          }
+          cancelAnimationFrame(st.rafId);
+          st.mode = 'swipe-up';
+          st.suppressClick = true;
+          setIsHolding(false);
+          setHoldProgress(0);
+          setOpen(false);
+          updateSwipeUpVisuals(dy);
+          return;
+        }
+
         const moved = Math.hypot(dx, dy);
         if (moved > MOBILE_HOLD_CANCEL_DISTANCE_PX) {
           if (st.holdTimer !== null) {
@@ -639,6 +745,11 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
 
       if (st.mode === 'swipe') {
         updateSwipeVisuals(dx);
+        return;
+      }
+
+      if (st.mode === 'swipe-up') {
+        updateSwipeUpVisuals(dy);
         return;
       }
 
@@ -669,6 +780,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       cancelAnimationFrame(st.rafId);
       const prevMode = st.mode;
       const dx = e.clientX - st.startX;
+      const dy = e.clientY - st.startY;
       st.active = false;
       st.mode = 'cancelled';
       st.pointerId = null;
@@ -723,6 +835,50 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
         return;
       }
 
+      if (prevMode === 'swipe-up') {
+        st.suppressClick = true;
+        window.setTimeout(() => {
+          st.suppressClick = false;
+        }, 120);
+        setSwipePreview(null);
+
+        const action = swipeUpActionRef.current;
+        const canCommit = action.available && dy <= -MOBILE_SWIPE_COMMIT_PX;
+
+        if (!reduceMotion() && orbMagnetRef.current) {
+          gsap.to(orbMagnetRef.current, {
+            x: 0,
+            y: 0,
+            rotate: 0,
+            scale: 1,
+            duration: 0.36,
+            ease: 'back.out(1.6)',
+            clearProps: 'transform',
+          });
+        }
+
+        if (canCommit && action.run) {
+          if (!reduceMotion() && rimFlashRef.current) {
+            rimFlashRef.current.style.borderColor = action.color;
+            gsap.fromTo(
+              rimFlashRef.current,
+              { scale: 0.88, opacity: 0.95 },
+              { scale: 1.75, opacity: 0, duration: 0.42, ease: 'power2.out' }
+            );
+          }
+          try {
+            navigator.vibrate?.(12);
+          } catch {
+            // vibrate optionnel
+          }
+          playSound('tab', { dir: 1 });
+          action.run();
+        } else if (dy <= -MOBILE_SWIPE_ENGAGE_PX) {
+          playSound('boundary');
+        }
+        return;
+      }
+
       if (prevMode === 'hold') {
         st.suppressClick = true;
         window.setTimeout(() => {
@@ -752,21 +908,23 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     };
   }, [isDesktop, orbMagnetRef]);
 
-  // Animation d'éclosion GSAP des ailettes latérales Option 3 lors du swipe mobile
-  const isSwipeActive = Boolean(swipePreview);
+  // Animation d'éclosion GSAP des ailettes Option 3 lors du swipe mobile (latéral ou vers le haut)
+  const swipeDirection = swipePreview?.direction ?? null;
   useEffect(() => {
-    if (isDesktop || !isSwipeActive) return;
+    if (isDesktop || !swipeDirection) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const wings = [wingLeftRef.current, wingRightRef.current].filter(
-      (el): el is HTMLDivElement => Boolean(el)
-    );
+    const wings = (
+      swipeDirection === 'up'
+        ? [wingUpRef.current]
+        : [wingLeftRef.current, wingRightRef.current]
+    ).filter((el): el is HTMLDivElement => Boolean(el));
     if (!wings.length) return;
     gsap.fromTo(
       wings,
       { scale: 0.55, opacity: 0 },
       { scale: 1, opacity: 0.96, duration: 0.2, ease: 'back.out(1.6)', clearProps: 'transform,opacity' }
     );
-  }, [isDesktop, isSwipeActive]);
+  }, [isDesktop, swipeDirection]);
 
   // Feedback sonore discret à l'ouverture / repli de l'orbite et à la dictée IA
   const wasSatellitesShownRef = useRef(showSatellites);
@@ -776,7 +934,12 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
     wasSatellitesShownRef.current = showSatellites;
     if (showSatellites) {
       playSound('dockOpen');
-    } else if (prevShown && !isVoiceOpen && pressStateRef.current.mode !== 'swipe') {
+    } else if (
+      prevShown &&
+      !isVoiceOpen &&
+      pressStateRef.current.mode !== 'swipe' &&
+      pressStateRef.current.mode !== 'swipe-up'
+    ) {
       playSound('dockClose');
     }
   }, [showSatellites, isVoiceOpen]);
@@ -912,13 +1075,13 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
   const orbAriaLabel = !canUseVoiceAssistant
     ? isDesktop
       ? 'Panneau de contrôle contextuel'
-      : 'Panneau contextuel (glisser gauche ou droite pour changer d’onglet)'
+      : 'Panneau contextuel (glisser gauche/droite pour onglet, haut pour créer)'
     : voiceState === 'recording'
       ? 'Arrêter et analyser la dictée'
       : aiAvailable
         ? isDesktop
           ? 'Assistant vocal IA (maintenir M ou cliquer pour parler)'
-          : 'Assistant vocal IA (appuyer pour parler, glisser pour changer d’onglet, maintenir 400 ms pour commandes)'
+          : 'Assistant vocal IA (appuyer pour parler, glisser gauche/droite pour onglet, haut pour créer, maintenir 400 ms pour commandes)'
         : 'Assistant vocal IA indisponible (clé Gemini non configurée)';
 
   const voiceStatusLabel =
@@ -1185,11 +1348,13 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       style={{ WebkitTouchCallout: 'none' }}
       className="pointer-events-none fixed inset-x-0 bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-40 flex flex-col items-center gap-2 px-3 select-none"
     >
-      {/* Étiquette flottante au-dessus du pouce pendant le swipe d'onglet ou le glisser-sélectionner */}
+      {/* Étiquette flottante au-dessus du pouce pendant le swipe (onglet ou création) ou le glisser-sélectionner */}
       {swipePreview ? (
         <div
           aria-live="polite"
-          className="cdh-crystal-dock-elevated pointer-events-none flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold text-[var(--cdh-text-primary)] shadow-md"
+          className={`cdh-crystal-dock-elevated pointer-events-none flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold text-[var(--cdh-text-primary)] shadow-md ${
+            swipePreview.direction === 'up' ? 'mb-9' : ''
+          }`}
         >
           <span
             aria-hidden="true"
@@ -1225,9 +1390,29 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
         </div>
       )}
 
-      {/* Pilule principale ancrée en bas au centre + ailettes latérales Option 3 */}
+      {/* Pilule principale ancrée en bas au centre + ailettes Option 3 (latérales & supérieure) */}
       <div className="relative flex items-center justify-center">
-        {swipePreview && prevSwipeTab && (
+        {swipePreview?.direction === 'up' && (
+          <div
+            ref={wingUpRef}
+            aria-hidden="true"
+            className="cdh-crystal-dock-elevated pointer-events-none absolute -top-11 flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color,transform,border-color] duration-150"
+            style={
+              swipePreview.upLit
+                ? {
+                    backgroundColor: swipePreview.color,
+                    borderColor: 'transparent',
+                    color: '#ffffff',
+                    transform: 'scale(1.16)',
+                  }
+                : { color: 'var(--cdh-text-secondary)', transform: 'scale(0.92)' }
+            }
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+          </div>
+        )}
+
+        {swipePreview?.direction === 'horizontal' && prevSwipeTab && (
           <div
             ref={wingLeftRef}
             aria-hidden="true"
@@ -1263,7 +1448,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
           {isVoiceOpen && renderVoiceStatusBody()}
         </div>
 
-        {swipePreview && nextSwipeTab && (
+        {swipePreview?.direction === 'horizontal' && nextSwipeTab && (
           <div
             ref={wingRightRef}
             aria-hidden="true"
