@@ -1,196 +1,203 @@
 {
-  "version": 2,
   "skills": {
     "baseline-ui": {
-      "source": "ibelick/skills",
       "commit": "d6b14c379c5b5450d2a2584e27ee722a799d30fb",
-      "sourceType": "github",
-      "skillPath": "skills/baseline-ui/SKILL.md",
       "computedHash": "a7336b9eab7479fb012abc59030fcd9736a31fc6c7cffc0dd9f90b36e34861aa",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/baseline-ui/SKILL.md",
+      "source": "ibelick/skills",
+      "sourceType": "github"
     },
     "create-sound": {
-      "source": "raphaelsalaja/web-kits",
       "commit": "5dd320394b45196ecf05e573bfe58918e1e2d7b5",
-      "sourceType": "github",
+      "computedHash": "125b36bc4839f0a0031bc9baa252ec2a1bbda3dbac297deebbc09bfb924876ff",
       "skillPath": "skills/create-sound/SKILL.md",
-      "computedHash": "125b36bc4839f0a0031bc9baa252ec2a1bbda3dbac297deebbc09bfb924876ff"
+      "source": "raphaelsalaja/web-kits",
+      "sourceType": "github"
     },
     "design-taste-frontend": {
-      "source": "Leonxlnx/taste-skill",
       "commit": "952435f63acece7d2fcb4b4d3c1786c1c43603e0",
-      "sourceType": "github",
-      "skillPath": "skills/taste-skill/SKILL.md",
       "computedHash": "b10eab0a9684cd09cf34c31ef04a3bf530a5f4404422f9c520d42372d670c7fc",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "source": "Leonxlnx/taste-skill",
+      "sourceType": "github"
     },
     "find-reverse-engineered": {
-      "source": "alexgaoth/awesome-reverse-engineered",
-      "sourceType": "github",
+      "computedHash": "dd0c967fb73853cde550d85b9ee9a33d92169d6889578ef8e1839dc841270297",
       "skillPath": "plugin/skills/find-reverse-engineered/SKILL.md",
-      "computedHash": "dd0c967fb73853cde550d85b9ee9a33d92169d6889578ef8e1839dc841270297"
+      "source": "alexgaoth/awesome-reverse-engineered",
+      "sourceType": "github"
     },
     "galaxy-ui-components": {
-      "source": "wujiezero/galaxy-design-skill",
       "commit": "6bda6e57111a4a128caa96ad8f8df64511c36941",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
       "computedHash": "a19deb0200e95011f39d891762ef2c17a1fd1c6b208fa1662234d9ddce9b5b67",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "wujiezero/galaxy-design-skill",
+      "sourceType": "github"
     },
     "gsap-core": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-core/SKILL.md",
       "computedHash": "dfc8ba849fa8b81c8cc60964ee2a5fa8db4b2a2611801cf549a5b267b8284fa5",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-core/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "gsap-frameworks": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-frameworks/SKILL.md",
       "computedHash": "25f2f1f85c3d7a6431623c50e894af58213cc96d4e6660564be80ca011b883f6",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-frameworks/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "gsap-performance": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-performance/SKILL.md",
       "computedHash": "4dd4382cad329927a248fbe55c426901f2bf4f5c598db6ef5ec38c19861b829f",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-performance/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "gsap-plugins": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-plugins/SKILL.md",
       "computedHash": "328b52a98e9704c0349ba2cee23a6a92376c06b6b1fd3e60e5c20395b55e25e8",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-plugins/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "gsap-react": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-react/SKILL.md",
       "computedHash": "35fd08f2cbfc945f1a8cdd39e232882a19e27781a4043ee1bc71f65432f03389",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-react/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "gsap-scrolltrigger": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-scrolltrigger/SKILL.md",
       "computedHash": "c29c5a0fb1506a7f577fe68282eafc6df14b8d2b8ecd24f1f05836f5a0957b67",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-scrolltrigger/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "gsap-timeline": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-timeline/SKILL.md",
       "computedHash": "622140f48b7aa6bcf2f4d4c050b8fa20effa533688a1650854f5ffc1be169a0b",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-timeline/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "gsap-utils": {
-      "source": "greensock/gsap-skills",
       "commit": "aed9cfd3277740755f6bfc1155c7aa645403b760",
-      "sourceType": "github",
-      "skillPath": "skills/gsap-utils/SKILL.md",
       "computedHash": "d05b56284eea0118d481b8c673aff27cae66199282995bfe78315785f561002d",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/gsap-utils/SKILL.md",
+      "source": "greensock/gsap-skills",
+      "sourceType": "github"
     },
     "improve-ui": {
-      "source": "ibelick/skills",
       "commit": "d6b14c379c5b5450d2a2584e27ee722a799d30fb",
-      "sourceType": "github",
-      "skillPath": "skills/improve-ui/SKILL.md",
       "computedHash": "7f913010ca7e6b5c224d928d4f2500438d7daacebb25f00e2f4df3bed513d51d",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/improve-ui/SKILL.md",
+      "source": "ibelick/skills",
+      "sourceType": "github"
     },
     "magic-ui": {
-      "source": "magicuidesign/magicui",
       "commit": "1278d872938a718a27fd026da314f3c0f48d85e6",
-      "sourceType": "github",
-      "skillPath": "skills/magic-ui/SKILL.md",
       "computedHash": "c3c2c62eaaf4ddd64a323d1786ea5e798dd86dbf20664fa43eaa306c7c526a33",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/magic-ui/SKILL.md",
+      "source": "magicuidesign/magicui",
+      "sourceType": "github"
+    },
+    "modern-web-guidance": {
+      "commit": "583b65a74d801452949eee62242c1e432b804b1e",
+      "computedHash": "43dcfbde51ea1f9a77ba9bc5ff3ab80bd7326fcc3a2551e0a06b8e99643f0fbd",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
     },
     "motion-sound-design": {
-      "source": "qiyascc/ai-skills",
       "commit": "828c3760da3185e5d21b177af1df1dc9bf7b8a03",
-      "sourceType": "github",
+      "computedHash": "5685b2093a40952e408471411725118636ef403624530d5372e43f0581d04afb",
       "skillPath": "skills/motion-sound-design/SKILL.md",
-      "computedHash": "5685b2093a40952e408471411725118636ef403624530d5372e43f0581d04afb"
+      "source": "qiyascc/ai-skills",
+      "sourceType": "github"
     },
     "rare-ui": {
-      "source": "fozagtx/rare-ui",
       "commit": "63473cbe3cc715714d07fbef1f461168c746b0e5",
-      "sourceType": "github",
-      "skillPath": "skills/rare-ui/SKILL.md",
       "computedHash": "13935d02feed8ded25184ff7f7ca77e8437f869a91056fc0611aa23350d57b69",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/rare-ui/SKILL.md",
+      "source": "fozagtx/rare-ui",
+      "sourceType": "github"
     },
     "reactbits": {
-      "source": "hwj23016021425/reactbits-claude-skill",
       "commit": "5534dc92f6dc23e4c7c16351c97a064eef21fb82",
-      "sourceType": "github",
-      "skillPath": ".claude/skills/reactbits/SKILL.md",
       "computedHash": "84f13bf02f4872d6b9661349c035d8315e72fdb75707409fa4d585cbead69373",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": ".claude/skills/reactbits/SKILL.md",
+      "source": "hwj23016021425/reactbits-claude-skill",
+      "sourceType": "github"
     },
     "transitions-dev": {
-      "source": "fozagtx/rare-ui",
       "commit": "63473cbe3cc715714d07fbef1f461168c746b0e5",
-      "sourceType": "github",
-      "skillPath": "skills/transitions-dev/SKILL.md",
       "computedHash": "9d8fa6454836845ef81da74ad6a35d065279318f8e1b2063f32a5e1ccdb727ff",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/transitions-dev/SKILL.md",
+      "source": "fozagtx/rare-ui",
+      "sourceType": "github"
     },
     "transitions-polish": {
-      "source": "fozagtx/rare-ui",
       "commit": "63473cbe3cc715714d07fbef1f461168c746b0e5",
-      "sourceType": "github",
-      "skillPath": "skills/transitions-polish/SKILL.md",
       "computedHash": "fc27eb67e61b81307f314d531805a2fe2ba3116f9d0aa28fc036f9015676f8c1",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/transitions-polish/SKILL.md",
+      "source": "fozagtx/rare-ui",
+      "sourceType": "github"
     },
     "ui-sound-design": {
-      "source": "dannyjpwilliams/ui-sound-design-skill",
       "commit": "6cb4be41a19a5556ffd94f04e641e18b623ac483",
-      "sourceType": "github",
+      "computedHash": "1bfab6446d0d277aba585282fef697bc56d1ac08d257a427932fb17343b807fc",
       "skillPath": "skills/ui-sound-design/SKILL.md",
-      "computedHash": "1bfab6446d0d277aba585282fef697bc56d1ac08d257a427932fb17343b807fc"
+      "source": "dannyjpwilliams/ui-sound-design-skill",
+      "sourceType": "github"
     },
     "ui-ux-pro-max": {
-      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
       "commit": "3442615dcc7dcb3f70a1c9f69d5c287f37db023e",
-      "sourceType": "github",
+      "computedHash": "5481f0c38e5591029134f06418ce04754d8ee3b67d40cc986c5609d3dad5b1b6",
       "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
-      "computedHash": "5481f0c38e5591029134f06418ce04754d8ee3b67d40cc986c5609d3dad5b1b6"
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
     },
     "ux-sound-design": {
-      "source": "guia-matthieu/clawfu-skills",
       "commit": "4108f5c010ccaa8b5707fa05ca1d888ae167e548",
-      "sourceType": "github",
+      "computedHash": "3995df9b9992d1962ed97d171628b47b30bced2788a6572be19f352a548e6a86",
       "skillPath": "skills/audio/ux-sound-design/SKILL.md",
-      "computedHash": "3995df9b9992d1962ed97d171628b47b30bced2788a6572be19f352a548e6a86"
+      "source": "guia-matthieu/clawfu-skills",
+      "sourceType": "github"
     },
     "web-design-guidelines": {
-      "source": "vercel-labs/agent-skills",
       "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
-      "sourceType": "github",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
       "skillPath": "skills/web-design-guidelines/SKILL.md",
-      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     },
     "webapp-testing": {
-      "source": "anthropics/skills",
       "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
-      "sourceType": "github",
+      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
       "skillPath": "skills/webapp-testing/SKILL.md",
-      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d"
+      "source": "anthropics/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
