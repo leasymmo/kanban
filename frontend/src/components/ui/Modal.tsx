@@ -91,7 +91,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in`}
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} bg-[var(--cdh-backdrop-scrim)] animate-backdrop-in`}
       onMouseDown={(e) => {
         if (canClose && e.target === e.currentTarget) {
           onClose();

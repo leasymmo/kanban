@@ -22,6 +22,145 @@ interface MeetingQuickTaskModalProps {
   onSave: (taskData: any) => Promise<void>;
 }
 
+const NOOP_STATUS_CHANGE = () => {};
+
+interface MeetingAssigneePillsProps {
+  assignableUsers: User[];
+  assignedToIds: number[];
+  isAdmin: boolean;
+  isEdit: boolean;
+  editingTask: Task | null;
+  currentUserId: number | null;
+  canClearAssignees: boolean;
+  onToggleAssignee: (userId: number) => void;
+  onClearAssignees: () => void;
+}
+
+const MeetingAssigneePills = React.memo<MeetingAssigneePillsProps>(
+  ({
+    assignableUsers,
+    assignedToIds,
+    isAdmin,
+    isEdit,
+    editingTask,
+    currentUserId,
+    canClearAssignees,
+    onToggleAssignee,
+    onClearAssignees,
+  }) => {
+    const userDisplayMeta = useMemo(
+      () =>
+        assignableUsers.map((u) => ({
+          user: u,
+          avatarBg: ensureWhiteTextContrast(u.avatar_color),
+          firstName: u.name.split(' ')[0],
+        })),
+      [assignableUsers]
+    );
+
+    return (
+      <div className="pt-2.5 border-t border-[var(--cdh-border-hairline)]">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="text-[11px] font-bold text-[var(--cdh-text-secondary)] uppercase tracking-wider">
+            Responsable(s)
+          </span>
+          {assignedToIds.length === 0 ? (
+            <span className="text-[10.5px] font-semibold text-[var(--cdh-warning)]">
+              À attribuer en réunion
+            </span>
+          ) : (
+            <span className="text-[10.5px] font-semibold text-[var(--cdh-accent)] tabular-nums">
+              {assignedToIds.length} sélectionné{assignedToIds.length > 1 ? 's' : ''}
+            </span>
+          )}
+        </div>
+        {!isAdmin && isEdit && editingTask && !editingTask.can_edit ? (
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)]">
+            <span>
+              Attribuée à {editingTask.assigned_to_name || `#${editingTask.assigned_to}`} (lecture seule)
+            </span>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {userDisplayMeta.map(({ user: u, avatarBg, firstName }) => {
+                const isSelected = assignedToIds.includes(u.id);
+                const isSelf = currentUserId === u.id;
+                const isSelfLocked = !isAdmin && isSelf && isSelected && assignedToIds.length > 1;
+                return (
+                  <button
+                    type="button"
+                    key={u.id}
+                    aria-pressed={isSelected}
+                    title={
+                      isSelfLocked
+                        ? 'Votre présence est requise tant qu’un collègue est associé'
+                        : undefined
+                    }
+                    onClick={() => onToggleAssignee(u.id)}
+                    className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 min-h-[32px] rounded-full text-xs font-semibold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
+                      isSelfLocked ? 'cursor-default' : 'active:scale-95 cursor-pointer'
+                    } ${
+                      isSelected
+                        ? 'text-white border-transparent shadow-xs'
+                        : 'bg-[var(--cdh-surface-card)] text-[var(--cdh-text-primary)] border-[var(--cdh-border-subtle)] hover:bg-[var(--cdh-surface-control)]'
+                    }`}
+                    style={isSelected ? { backgroundColor: avatarBg } : undefined}
+                  >
+                    <Avatar
+                      initials={u.initials}
+                      color={avatarBg}
+                      src={u.avatar_url}
+                      size="xs"
+                      className={isSelected ? 'ring-white/40' : ''}
+                    />
+                    <span>{firstName}</span>
+                    {isSelf && (
+                      <span
+                        className={`text-[9.5px] px-1.5 py-0.2 rounded-full ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)]'
+                        }`}
+                      >
+                        Moi
+                      </span>
+                    )}
+                    {isSelfLocked ? (
+                      <Lock className="w-3 h-3 text-white/85 shrink-0" strokeWidth={2.2} />
+                    ) : isSelected ? (
+                      <Check className="w-3 h-3 text-white/90 shrink-0" strokeWidth={2.5} />
+                    ) : null}
+                  </button>
+                );
+              })}
+
+              {canClearAssignees && (
+                <button
+                  type="button"
+                  onClick={onClearAssignees}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-full text-[11.5px] font-semibold border border-dashed border-[var(--cdh-warning-accent)]/50 text-[var(--cdh-warning)] bg-[var(--cdh-warning-soft)]/50 hover:bg-[var(--cdh-warning-soft)] transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
+                >
+                  <UserX className="w-3 h-3 shrink-0" strokeWidth={2} />
+                  <span>Non attribué</span>
+                </button>
+              )}
+            </div>
+
+            {!isAdmin && (
+              <p className="text-[11px] text-[var(--cdh-text-tertiary)]">
+                Mode Écriture : votre présence est requise dès qu’un collègue est associé.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+);
+
+MeetingAssigneePills.displayName = 'MeetingAssigneePills';
+
 export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
   isOpen,
   onClose,
@@ -232,9 +371,19 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
     [isAdmin, currentUser?.id]
   );
 
+  const handleClearAssignees = useCallback(() => setAssignedToIds([]), []);
+
   const canClearAssignees =
     assignedToIds.length > 0 &&
     (isAdmin || (currentUser?.id != null && assignedToIds.length === 1 && assignedToIds[0] === currentUser.id));
+
+  const orphanProperty = useMemo(
+    () =>
+      editingTask?.property_id
+        ? { id: editingTask.property_id, name: editingTask.property_name }
+        : null,
+    [editingTask?.property_id, editingTask?.property_name]
+  );
 
   const headerBadge = (
     <Badge variant="accent">
@@ -255,7 +404,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         onChangeAssignees={setAssignedToIds}
         showAssignee={false}
         status="todo"
-        onChangeStatus={() => {}}
+        onChangeStatus={NOOP_STATUS_CHANGE}
         showStatus={false}
         priority={priority}
         onChangePriority={setPriority}
@@ -354,103 +503,18 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         />
       </div>
 
-      {/* Prototype 1 : Pilules tactiles unifiées dans le corps (aucun avatar dans le footer) */}
-      <div className="pt-2.5 border-t border-[var(--cdh-border-hairline)]">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <span className="text-[11px] font-bold text-[var(--cdh-text-secondary)] uppercase tracking-wider">
-            Responsable(s)
-          </span>
-          {assignedToIds.length === 0 ? (
-            <span className="text-[10.5px] font-semibold text-[var(--cdh-warning)]">
-              À attribuer en réunion
-            </span>
-          ) : (
-            <span className="text-[10.5px] font-semibold text-[var(--cdh-accent)] tabular-nums">
-              {assignedToIds.length} sélectionné{assignedToIds.length > 1 ? 's' : ''}
-            </span>
-          )}
-        </div>
-        {!isAdmin && isEdit && editingTask && !editingTask.can_edit ? (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-[var(--cdh-border-subtle)] bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)]">
-            <span>Attribuée à {editingTask.assigned_to_name || `#${editingTask.assigned_to}`} (lecture seule)</span>
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {assignableUsers.map((u) => {
-                const isSelected = assignedToIds.includes(u.id);
-                const isSelf = currentUser?.id === u.id;
-                const isSelfLocked = !isAdmin && isSelf && isSelected && assignedToIds.length > 1;
-                const avatarBg = ensureWhiteTextContrast(u.avatar_color);
-                const firstName = u.name.split(' ')[0];
-                return (
-                  <button
-                    type="button"
-                    key={u.id}
-                    aria-pressed={isSelected}
-                    title={
-                      isSelfLocked
-                        ? 'Votre présence est requise tant qu’un collègue est associé'
-                        : undefined
-                    }
-                    onClick={() => handleToggleAssigneePill(u.id)}
-                    className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 min-h-[32px] rounded-full text-xs font-semibold border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)] ${
-                      isSelfLocked ? 'cursor-default' : 'active:scale-95 cursor-pointer'
-                    } ${
-                      isSelected
-                        ? 'text-white border-transparent shadow-xs'
-                        : 'bg-[var(--cdh-surface-card)] text-[var(--cdh-text-primary)] border-[var(--cdh-border-subtle)] hover:bg-[var(--cdh-surface-control)]'
-                    }`}
-                    style={isSelected ? { backgroundColor: avatarBg } : undefined}
-                  >
-                    <Avatar
-                      initials={u.initials}
-                      color={avatarBg}
-                      src={u.avatar_url}
-                      size="xs"
-                      className={isSelected ? 'ring-white/40' : ''}
-                    />
-                    <span>{firstName}</span>
-                    {isSelf && (
-                      <span
-                        className={`text-[9.5px] px-1.5 py-0.2 rounded-full ${
-                          isSelected
-                            ? 'bg-white/20 text-white'
-                            : 'bg-[var(--cdh-surface-control)] text-[var(--cdh-text-secondary)]'
-                        }`}
-                      >
-                        Moi
-                      </span>
-                    )}
-                    {isSelfLocked ? (
-                      <Lock className="w-3 h-3 text-white/85 shrink-0" strokeWidth={2.2} />
-                    ) : isSelected ? (
-                      <Check className="w-3 h-3 text-white/90 shrink-0" strokeWidth={2.5} />
-                    ) : null}
-                  </button>
-                );
-              })}
-
-              {canClearAssignees && (
-                <button
-                  type="button"
-                  onClick={() => setAssignedToIds([])}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-full text-[11.5px] font-semibold border border-dashed border-[var(--cdh-warning-accent)]/50 text-[var(--cdh-warning)] bg-[var(--cdh-warning-soft)]/50 hover:bg-[var(--cdh-warning-soft)] transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cdh-border-focus)]"
-                >
-                  <UserX className="w-3 h-3 shrink-0" strokeWidth={2} />
-                  <span>Non attribué</span>
-                </button>
-              )}
-            </div>
-
-            {!isAdmin && (
-              <p className="text-[11px] text-[var(--cdh-text-tertiary)]">
-                Mode Écriture : votre présence est requise dès qu’un collègue est associé.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
+      {/* Pilules tactiles unifiées dans le corps (aucun avatar dans le footer) */}
+      <MeetingAssigneePills
+        assignableUsers={assignableUsers}
+        assignedToIds={assignedToIds}
+        isAdmin={isAdmin}
+        isEdit={isEdit}
+        editingTask={editingTask}
+        currentUserId={currentUser?.id ?? null}
+        canClearAssignees={canClearAssignees}
+        onToggleAssignee={handleToggleAssigneePill}
+        onClearAssignees={handleClearAssignees}
+      />
 
       <div className="pt-2.5 border-t border-[var(--cdh-border-hairline)]">
         <label
@@ -491,11 +555,7 @@ export const MeetingQuickTaskModal: React.FC<MeetingQuickTaskModalProps> = ({
         onToggleSelectedProperty={toggleProperty}
         onSelectAll={handleSelectAllProperties}
         onSelectNone={handleSelectNoProperties}
-        orphanProperty={
-          editingTask?.property_id
-            ? { id: editingTask.property_id, name: editingTask.property_name }
-            : null
-        }
+        orphanProperty={orphanProperty}
       />
     </Modal>
   );

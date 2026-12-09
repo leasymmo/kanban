@@ -117,6 +117,8 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
     let focusScrollTimers: number[] = [];
     let focusScrollRaf: number | null = null;
     let pendingImmediateScroll = false;
+    let focusedFieldEl: HTMLElement | null = null;
+    let focusedFieldHeight = 0;
 
     const clearFocusScrollTimers = () => {
       for (const timerId of focusScrollTimers) {
@@ -180,6 +182,9 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
       const target = e.target;
       if (!(target instanceof HTMLElement) || !target.matches('input, textarea, select')) return;
 
+      focusedFieldEl = target;
+      focusedFieldHeight = target.offsetHeight;
+
       scheduleFocusScroll(false);
       clearFocusScrollTimers();
       // Re-vérifier à mi-course et après la fin de l'animation du clavier virtuel mobile (iOS/Android)
@@ -192,7 +197,11 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
     const handleFieldInput = (e: Event) => {
       if (!isTopModal()) return;
       const target = e.target;
-      if (!(target instanceof HTMLElement) || !target.matches('input, textarea')) return;
+      if (!(target instanceof HTMLTextAreaElement)) return;
+      const nextHeight = target.offsetHeight;
+      if (target === focusedFieldEl && nextHeight === focusedFieldHeight) return;
+      focusedFieldEl = target;
+      focusedFieldHeight = nextHeight;
       scheduleFocusScroll(true);
     };
 
@@ -255,13 +264,12 @@ export function useModalDialog<T extends HTMLElement = HTMLDivElement>({
           let node: HTMLElement | null = target;
           let hasInternalScroller = false;
           while (node && node !== dialogEl.parentElement) {
-            const st = window.getComputedStyle(node);
-            if (
-              (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
-              node.scrollHeight > node.clientHeight + 2
-            ) {
-              hasInternalScroller = true;
-              break;
+            if (node.scrollHeight > node.clientHeight + 2) {
+              const st = window.getComputedStyle(node);
+              if (st.overflowY === 'auto' || st.overflowY === 'scroll') {
+                hasInternalScroller = true;
+                break;
+              }
             }
             node = node.parentElement;
           }

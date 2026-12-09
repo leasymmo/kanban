@@ -42,7 +42,7 @@
   --cdh-surface-control: rgba(118, 118, 128, 0.11);
   --cdh-surface-control-hover: rgba(118, 118, 128, 0.17);
   --cdh-surface-input: rgba(255, 255, 255, 0.92);
-  --cdh-backdrop-scrim: rgba(15, 23, 42, 0.28);
+  --cdh-backdrop-scrim: rgba(15, 23, 42, 0.32);
 
   /* --- Bordures & Reflets --- */
   --cdh-border-hairline: rgba(15, 23, 42, 0.08);
@@ -327,6 +327,11 @@
   contain-intrinsic-size: auto 128px;
 }
 
+.cdh-cv-prop-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
+}
+
 @media (hover: none), (max-width: 767px) {
   .cdh-canvas-bg {
     background-image: none;
@@ -361,6 +366,15 @@
   background: var(--cdh-surface-popover);
   backdrop-filter: blur(var(--cdh-blur-popover)) saturate(200%);
   -webkit-backdrop-filter: blur(var(--cdh-blur-popover)) saturate(200%);
+}
+
+@media (hover: none), (max-width: 767px) {
+  .cdh-glass-overlay,
+  .cdh-glass-popover {
+    background: var(--cdh-surface-elevated);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 /* ==========================================================================

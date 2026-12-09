@@ -105,12 +105,11 @@ export function collectScrollableAncestors(
   let cursor: HTMLElement | null = element.parentElement;
 
   while (cursor) {
-    const style = window.getComputedStyle(cursor);
-    const isScrollableY =
-      (style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'overlay') &&
-      cursor.scrollHeight > cursor.clientHeight + 2;
-    if (isScrollableY) {
-      ancestors.push(cursor);
+    if (cursor.scrollHeight > cursor.clientHeight + 2) {
+      const style = window.getComputedStyle(cursor);
+      if (style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'overlay') {
+        ancestors.push(cursor);
+      }
     }
     if (cursor === boundary) break;
     cursor = cursor.parentElement;

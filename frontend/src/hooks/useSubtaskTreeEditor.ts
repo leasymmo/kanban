@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Subtask } from '../types';
 import { buildSubtaskTree, HierarchicalSubtask } from '../utils/subtasks';
 
@@ -11,24 +11,38 @@ export interface ModalSubtaskNode {
   children: ModalSubtaskNode[];
 }
 
+export interface SubtaskTreeStats {
+  total: number;
+  done: number;
+}
+
+const EMPTY_STATS: SubtaskTreeStats = { total: 0, done: 0 };
+
 function updateTreeNodes(
   nodes: ModalSubtaskNode[],
   updater: (node: ModalSubtaskNode) => ModalSubtaskNode | null
 ): ModalSubtaskNode[] {
+  let changed = false;
   const result: ModalSubtaskNode[] = [];
+
   for (const node of nodes) {
-    const updated = updater({
-      ...node,
-      children: updateTreeNodes(node.children, updater),
-    });
+    const nextChildren =
+      node.children.length > 0 ? updateTreeNodes(node.children, updater) : node.children;
+    const candidate = nextChildren === node.children ? node : { ...node, children: nextChildren };
+    const updated = updater(candidate);
+
+    if (updated !== node) {
+      changed = true;
+    }
     if (updated) {
       result.push(updated);
     }
   }
-  return result;
+
+  return changed ? result : nodes;
 }
 
-function countSubtasksRecursive(nodes: ModalSubtaskNode[]): { total: number; done: number } {
+function countSubtasksRecursive(nodes: ModalSubtaskNode[]): SubtaskTreeStats {
   let total = 0;
   let done = 0;
   for (const n of nodes) {
@@ -41,6 +55,15 @@ function countSubtasksRecursive(nodes: ModalSubtaskNode[]): { total: number; don
     }
   }
   return { total, done };
+}
+
+function resolveStats(prevStats: SubtaskTreeStats, nextTree: ModalSubtaskNode[]): SubtaskTreeStats {
+  if (nextTree.length === 0) return EMPTY_STATS;
+  const next = countSubtasksRecursive(nextTree);
+  if (prevStats.total === next.total && prevStats.done === next.done) {
+    return prevStats;
+  }
+  return next;
 }
 
 function mapFromHierarchical(nodes: HierarchicalSubtask[], depth = 0): ModalSubtaskNode[] {
@@ -74,7 +97,8 @@ function reorderSiblingsInTree(
     return copy;
   }
 
-  return nodes.map((node) => {
+  let changed = false;
+  const nextNodes = nodes.map((node) => {
     if (node.tempId === parentKey) {
       const fromIdx = node.children.findIndex((c) => c.tempId === draggedTempId);
       const toIdx = node.children.findIndex((c) => c.tempId === targetTempId);
@@ -85,30 +109,44 @@ function reorderSiblingsInTree(
       const adjustedTargetIdx = copy.findIndex((c) => c.tempId === targetTempId);
       const insertIdx = position === 'after' ? adjustedTargetIdx + 1 : adjustedTargetIdx;
       copy.splice(insertIdx, 0, moved);
+      changed = true;
       return { ...node, children: copy };
     }
 
     if (node.children.length > 0) {
-      return {
-        ...node,
-        children: reorderSiblingsInTree(
-          node.children,
-          parentKey,
-          draggedTempId,
-          targetTempId,
-          position
-        ),
-      };
+      const nextChildren = reorderSiblingsInTree(
+        node.children,
+        parentKey,
+        draggedTempId,
+        targetTempId,
+        position
+      );
+      if (nextChildren !== node.children) {
+        changed = true;
+        return { ...node, children: nextChildren };
+      }
     }
     return node;
   });
+
+  return changed ? nextNodes : nodes;
 }
 
 export function useSubtaskTreeEditor() {
-  const [subtaskTree, setSubtaskTree] = useState<ModalSubtaskNode[]>([]);
+  const [state, setState] = useState<{
+    tree: ModalSubtaskNode[];
+    stats: SubtaskTreeStats;
+  }>({
+    tree: [],
+    stats: EMPTY_STATS,
+  });
 
   const initFromSubtasks = useCallback((rawSubtasks: Subtask[]) => {
-    setSubtaskTree(mapFromHierarchical(buildSubtaskTree(rawSubtasks || [])));
+    const tree = mapFromHierarchical(buildSubtaskTree(rawSubtasks || []));
+    setState({
+      tree,
+      stats: resolveStats(EMPTY_STATS, tree),
+    });
   }, []);
 
   const initDraftSubtasks = useCallback((titles: string[]) => {
@@ -125,26 +163,39 @@ export function useSubtaskTreeEditor() {
         children: [],
       });
     });
-    setSubtaskTree(nodes);
+    setState({
+      tree: nodes,
+      stats: resolveStats(EMPTY_STATS, nodes),
+    });
   }, []);
 
   const resetTree = useCallback(() => {
-    setSubtaskTree([]);
+    setState((prev) =>
+      prev.tree.length === 0 && prev.stats === EMPTY_STATS
+        ? prev
+        : { tree: [], stats: EMPTY_STATS }
+    );
   }, []);
 
   const addRootSubtask = useCallback((rawTitle: string): boolean => {
     const clean = rawTitle.trim();
     if (!clean) return false;
-    setSubtaskTree((prev) => [
-      ...prev,
-      {
-        tempId: `temp-${Date.now()}-${Math.random()}`,
-        title: clean,
-        description: '',
-        is_done: false,
-        children: [],
-      },
-    ]);
+    setState((prev) => {
+      const nextTree: ModalSubtaskNode[] = [
+        ...prev.tree,
+        {
+          tempId: `temp-${Date.now()}-${Math.random()}`,
+          title: clean,
+          description: '',
+          is_done: false,
+          children: [],
+        },
+      ];
+      return {
+        tree: nextTree,
+        stats: resolveStats(prev.stats, nextTree),
+      };
+    });
     return true;
   }, []);
 
@@ -158,38 +209,71 @@ export function useSubtaskTreeEditor() {
       is_done: false,
       children: [],
     };
-    setSubtaskTree((prev) =>
-      updateTreeNodes(prev, (node) =>
+    setState((prev) => {
+      const nextTree = updateTreeNodes(prev.tree, (node) =>
         node.tempId === parentTempId ? { ...node, children: [...node.children, newChild] } : node
-      )
-    );
+      );
+      if (nextTree === prev.tree) return prev;
+      return {
+        tree: nextTree,
+        stats: resolveStats(prev.stats, nextTree),
+      };
+    });
     return true;
   }, []);
 
   const removeSubtask = useCallback((tempId: string) => {
-    setSubtaskTree((prev) =>
-      updateTreeNodes(prev, (node) => (node.tempId === tempId ? null : node))
-    );
+    setState((prev) => {
+      const nextTree = updateTreeNodes(prev.tree, (node) =>
+        node.tempId === tempId ? null : node
+      );
+      if (nextTree === prev.tree) return prev;
+      return {
+        tree: nextTree,
+        stats: resolveStats(prev.stats, nextTree),
+      };
+    });
   }, []);
 
   const toggleSubtask = useCallback((tempId: string) => {
-    setSubtaskTree((prev) =>
-      updateTreeNodes(prev, (node) =>
+    setState((prev) => {
+      const nextTree = updateTreeNodes(prev.tree, (node) =>
         node.tempId === tempId ? { ...node, is_done: !node.is_done } : node
-      )
-    );
+      );
+      if (nextTree === prev.tree) return prev;
+      return {
+        tree: nextTree,
+        stats: resolveStats(prev.stats, nextTree),
+      };
+    });
   }, []);
 
   const updateSubtaskTitle = useCallback((tempId: string, title: string) => {
-    setSubtaskTree((prev) =>
-      updateTreeNodes(prev, (node) => (node.tempId === tempId ? { ...node, title } : node))
-    );
+    setState((prev) => {
+      const nextTree = updateTreeNodes(prev.tree, (node) =>
+        node.tempId === tempId && node.title !== title ? { ...node, title } : node
+      );
+      if (nextTree === prev.tree) return prev;
+      return {
+        tree: nextTree,
+        stats: prev.stats,
+      };
+    });
   }, []);
 
   const updateSubtaskDescription = useCallback((tempId: string, description: string) => {
-    setSubtaskTree((prev) =>
-      updateTreeNodes(prev, (node) => (node.tempId === tempId ? { ...node, description } : node))
-    );
+    setState((prev) => {
+      const nextTree = updateTreeNodes(prev.tree, (node) =>
+        node.tempId === tempId && node.description !== description
+          ? { ...node, description }
+          : node
+      );
+      if (nextTree === prev.tree) return prev;
+      return {
+        tree: nextTree,
+        stats: prev.stats,
+      };
+    });
   }, []);
 
   const reorderSiblings = useCallback(
@@ -199,14 +283,23 @@ export function useSubtaskTreeEditor() {
       targetTempId: string,
       position: 'before' | 'after'
     ) => {
-      setSubtaskTree((prev) =>
-        reorderSiblingsInTree(prev, parentKey, draggedTempId, targetTempId, position)
-      );
+      setState((prev) => {
+        const nextTree = reorderSiblingsInTree(
+          prev.tree,
+          parentKey,
+          draggedTempId,
+          targetTempId,
+          position
+        );
+        if (nextTree === prev.tree) return prev;
+        return {
+          tree: nextTree,
+          stats: prev.stats,
+        };
+      });
     },
     []
   );
-
-  const stats = useMemo(() => countSubtasksRecursive(subtaskTree), [subtaskTree]);
 
   const flattenForSubmit = useCallback(() => {
     const formattedSubtasks: any[] = [];
@@ -233,13 +326,13 @@ export function useSubtaskTreeEditor() {
         }
       }
     };
-    flatten(subtaskTree, null, null);
+    flatten(state.tree, null, null);
     return formattedSubtasks;
-  }, [subtaskTree]);
+  }, [state.tree]);
 
   return {
-    subtaskTree,
-    stats,
+    subtaskTree: state.tree,
+    stats: state.stats,
     initFromSubtasks,
     initDraftSubtasks,
     resetTree,

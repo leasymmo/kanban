@@ -280,6 +280,16 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     </Badge>
   );
 
+  const fallbackAssignees = useMemo(
+    () => (task ? getTaskAssignees(task, users) : undefined),
+    [task, users]
+  );
+
+  const orphanProperty = useMemo(
+    () => (task?.property_id ? { id: task.property_id, name: task.property_name } : null),
+    [task?.property_id, task?.property_name]
+  );
+
   const footer = (
     <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
       <TaskMetaBar
@@ -291,7 +301,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         allowUnassign={false}
         currentUserId={currentUser?.id ?? null}
         isAdmin={isAdmin}
-        fallbackAssignees={task ? getTaskAssignees(task, users) : undefined}
+        fallbackAssignees={fallbackAssignees}
         status={status}
         onChangeStatus={setStatus}
         priority={priority}
@@ -429,9 +439,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         onToggleSelectedProperty={toggleSelectedProperty}
         onSelectAll={handleSelectAllProperties}
         onSelectNone={handleSelectNoProperties}
-        orphanProperty={
-          task?.property_id ? { id: task.property_id, name: task.property_name } : null
-        }
+        orphanProperty={orphanProperty}
       />
     </Modal>
   );

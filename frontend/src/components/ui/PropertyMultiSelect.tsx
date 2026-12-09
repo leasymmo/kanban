@@ -26,7 +26,7 @@ const PropertyGridCard = React.memo<PropertyGridCardProps>(({ property, isSelect
       type="button"
       onClick={() => onToggle(property.id)}
       aria-pressed={isSelected}
-      className={`w-full min-h-[38px] sm:min-h-[32px] px-2 py-1 rounded-[9px] border text-[11.5px] font-semibold flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer touch-manipulation ${
+      className={`cdh-cv-prop-card w-full min-h-[38px] sm:min-h-[32px] px-2 py-1 rounded-[9px] border text-[11.5px] font-semibold flex items-center justify-between gap-1.5 text-left transition-colors cursor-pointer touch-manipulation ${
         isSelected
           ? 'text-white border-transparent shadow-xs'
           : 'bg-[var(--cdh-surface-card)] text-[var(--cdh-text-primary)] border-[var(--cdh-border-hairline)] hover:border-[var(--cdh-accent)]'

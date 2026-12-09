@@ -18,7 +18,7 @@ export interface PropertySelectFieldProps {
  * Sélecteur de logement unifié pour création multi-logements ou édition simple.
  * Partagé entre TaskModal et MeetingQuickTaskModal.
  */
-export const PropertySelectField: React.FC<PropertySelectFieldProps> = ({
+export const PropertySelectField = React.memo<PropertySelectFieldProps>(({
   isEdit,
   properties,
   propertyId,
@@ -96,4 +96,6 @@ export const PropertySelectField: React.FC<PropertySelectFieldProps> = ({
       )}
     </div>
   );
-};
+});
+
+PropertySelectField.displayName = 'PropertySelectField';

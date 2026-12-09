@@ -70,14 +70,17 @@ const QuestionsView = React.lazy(() =>
 const MeetingView = React.lazy(() =>
   import('./components/MeetingView').then((m) => ({ default: m.MeetingView }))
 );
+const loadTaskModal = () => import('./components/TaskModal');
+const loadMeetingQuickTaskModal = () => import('./components/MeetingQuickTaskModal');
+
 const TaskModal = React.lazy(() =>
-  import('./components/TaskModal').then((m) => ({ default: m.TaskModal }))
+  loadTaskModal().then((m) => ({ default: m.TaskModal }))
 );
 const CloseSprintModal = React.lazy(() =>
   import('./components/CloseSprintModal').then((m) => ({ default: m.CloseSprintModal }))
 );
 const MeetingQuickTaskModal = React.lazy(() =>
-  import('./components/MeetingQuickTaskModal').then((m) => ({ default: m.MeetingQuickTaskModal }))
+  loadMeetingQuickTaskModal().then((m) => ({ default: m.MeetingQuickTaskModal }))
 );
 const QuestionModal = React.lazy(() =>
   import('./components/QuestionModal').then((m) => ({ default: m.QuestionModal }))
@@ -116,6 +119,20 @@ export const App: React.FC = () => {
   const [currentSprintId, setCurrentSprintId] = useState<number | null>(null);
   const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (isLoading || !currentUser) return;
+    const preload = () => {
+      loadTaskModal().catch(() => {});
+      loadMeetingQuickTaskModal().catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(preload, { timeout: 2500 });
+      return () => window.cancelIdleCallback(idleId);
+    }
+    const timerId = window.setTimeout(preload, 1200);
+    return () => window.clearTimeout(timerId);
+  }, [isLoading, currentUser]);
   const [apiError, setApiError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'tasks' | 'questions' | 'meeting'>('tasks');
   const { stageRef: tabStageRef, prepareTabChange } = usePrismTabStage(activeTab);
