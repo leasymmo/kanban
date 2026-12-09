@@ -9,7 +9,7 @@ import {
 import { api, isAbortError } from '../api/client';
 import { formatQuestionDate } from '../utils/questions';
 import { MODAL_FORM_BODY_CLASS, MODAL_FORM_FOOTER_CLASS } from '../utils/modalViewport';
-import { Badge, Button, Modal } from './ui';
+import { AutoResizeTextarea, Badge, Button, Modal } from './ui';
 import {
   AlertCircle,
   CheckCircle2,
@@ -411,9 +411,11 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
         >
           Intitulé de la question *
         </label>
-        <input
+        <AutoResizeTextarea
           id={titleInputId}
-          type="text"
+          rows={1}
+          singleLine
+          enterAction="submit"
           autoFocus={!isEdit}
           enterKeyHint="done"
           required
@@ -421,7 +423,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           placeholder="Ex: Choix du prestataire serrurerie, point propriétaire..."
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          className="w-full min-h-[42px] sm:min-h-[38px] px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm text-[var(--cdh-text-primary)] font-medium placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
+          className="w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm leading-snug text-[var(--cdh-text-primary)] font-medium placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
         />
       </div>
 
@@ -432,13 +434,13 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
         >
           Détails &amp; arguments
         </label>
-        <textarea
+        <AutoResizeTextarea
           id={detailsInputId}
           rows={3}
           placeholder="Précisions pour la discussion en séance..."
           value={details}
           onChange={(e) => setDetails(e.target.value)}
-          className="w-full px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
+          className="w-full px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-sm leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)] focus:outline-none"
         />
       </div>
 

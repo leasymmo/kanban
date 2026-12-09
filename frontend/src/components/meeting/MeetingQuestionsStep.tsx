@@ -3,7 +3,7 @@ import { PaginationMeta, Question, Sprint, User } from '../../types';
 import { hasFinalDecision } from '../../utils/questions';
 import { ensureWhiteTextContrast } from '../../utils/color';
 import { getScrollBehavior } from '../../utils/taskMotion';
-import { Avatar, Badge, InfiniteScrollSentinel, useConfirm } from '../ui';
+import { AutoResizeTextarea, Avatar, Badge, InfiniteScrollSentinel, useConfirm } from '../ui';
 import { MeetingSectionShell } from './MeetingSectionShell';
 import {
   Check,
@@ -36,7 +36,7 @@ interface MeetingQuestionCardProps {
   decisionInputDraft: string | undefined;
   isSubmitting: boolean;
   isProposalDrawerOpen: boolean;
-  registerInputRef: (questionId: number, el: HTMLInputElement | null) => void;
+  registerInputRef: (questionId: number, el: HTMLTextAreaElement | null) => void;
   onChangeDecisionInput: (questionId: number, val: string) => void;
   onResetDecisionInput: (questionId: number) => void;
   onToggleProposals: (questionId: number) => void;
@@ -161,11 +161,12 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <input
+          <div className="flex items-start gap-2">
+            <AutoResizeTextarea
               id={`meeting-decision-${q.id}`}
               ref={(el) => registerInputRef(q.id, el)}
-              type="text"
+              rows={1}
+              singleLine
               aria-label={`Réponse définitive pour : ${q.title}`}
               placeholder="Saisissez la décision et appuyez sur Entrée…"
               value={currentInput}
@@ -177,7 +178,7 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
                   onSaveDecision(q.id, true);
                 }
               }}
-              className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-[13px] text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none focus:border-[var(--cdh-border-focus)]"
+              className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-2 bg-[var(--cdh-surface-input)] border border-[var(--cdh-border-subtle)] rounded-cdh-md text-[13px] leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] focus:outline-none focus:border-[var(--cdh-border-focus)]"
             />
 
             {(!hasFinalAnswer || isDirty) && (
@@ -304,7 +305,7 @@ export const MeetingQuestionsStep: React.FC<MeetingQuestionsStepProps> = ({
   const [decisionInputs, setDecisionInputs] = useState<Record<number, string>>({});
   const [isSubmittingDecision, setIsSubmittingDecision] = useState<Record<number, boolean>>({});
   const [openProposalDrawers, setOpenProposalDrawers] = useState<Record<number, boolean>>({});
-  const decisionInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const decisionInputRefs = useRef<Record<number, HTMLTextAreaElement | null>>({});
 
   useEffect(() => {
     setDecisionInputs({});
@@ -338,7 +339,7 @@ export const MeetingQuestionsStep: React.FC<MeetingQuestionsStepProps> = ({
     };
   }, [users, questions]);
 
-  const registerInputRef = useCallback((questionId: number, el: HTMLInputElement | null) => {
+  const registerInputRef = useCallback((questionId: number, el: HTMLTextAreaElement | null) => {
     decisionInputRefs.current[questionId] = el;
   }, []);
 

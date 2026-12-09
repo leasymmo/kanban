@@ -10,7 +10,7 @@ import {
 } from '../types';
 import { QuestionModal } from './QuestionModal';
 import { QuestionsToolbar } from './QuestionsToolbar';
-import { Avatar, Badge, Button, InfiniteScrollSentinel } from './ui';
+import { AutoResizeTextarea, Avatar, Badge, Button, InfiniteScrollSentinel } from './ui';
 import { formatQuestionDate } from '../utils/questions';
 import { ensureWhiteTextContrast } from '../utils/color';
 import { CreatedQuestionBatch, scrollContainersAndHighlightTasks } from '../utils/taskMotion';
@@ -243,7 +243,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
 
                         {isEditingThis ? (
                           <div className="mt-1.5 space-y-1.5">
-                            <textarea
+                            <AutoResizeTextarea
                               rows={2}
                               autoFocus
                               value={editingAnswerText}
@@ -257,7 +257,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
                                   onSaveEditedAnswer(ans.id);
                                 }
                               }}
-                              className="w-full p-2 border border-[var(--cdh-border-focus)] rounded-cdh-sm text-xs bg-[var(--cdh-surface-input)] text-[var(--cdh-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cdh-accent-soft)]"
+                              className="w-full p-2 border border-[var(--cdh-border-focus)] rounded-cdh-sm text-xs leading-snug bg-[var(--cdh-surface-input)] text-[var(--cdh-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--cdh-accent-soft)]"
                             />
                             <div className="flex items-center justify-end gap-2">
                               <Button variant="ghost" size="sm" onClick={onCancelEditAnswer}>
@@ -314,9 +314,10 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
           )}
 
           {canReply && (
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
+            <div className="flex items-start gap-1.5">
+              <AutoResizeTextarea
+                rows={1}
+                singleLine
                 aria-label={`Répondre à : ${q.title}`}
                 placeholder="Ajouter une réponse (facultatif)..."
                 value={newAnswerDraft}
@@ -328,7 +329,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
                     onSendAnswer(q.id);
                   }
                 }}
-                className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-1.5 border border-[var(--cdh-border-subtle)] rounded-cdh-md text-xs text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] bg-[var(--cdh-surface-input)] focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)]"
+                className="flex-1 min-w-0 min-h-[38px] sm:min-h-[34px] px-3 py-2 border border-[var(--cdh-border-subtle)] rounded-cdh-md text-xs leading-snug text-[var(--cdh-text-primary)] placeholder:text-[var(--cdh-text-tertiary)] bg-[var(--cdh-surface-input)] focus:outline-none focus:border-[var(--cdh-border-focus)] focus:ring-2 focus:ring-[var(--cdh-accent-soft)]"
               />
               <Button
                 variant="primary"
