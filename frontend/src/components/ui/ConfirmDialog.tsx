@@ -66,7 +66,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       {state?.isOpen && (
         <div
-          className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} cdh-modal-backdrop animate-backdrop-in`}
+          className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in`}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) {
               closeWith(false);
@@ -79,7 +79,7 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            className="cdh-glass-overlay cdh-modal-panel w-full max-w-md rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden animate-sheet-up sm:animate-modal-in focus:outline-none"
+            className="cdh-glass-overlay w-full max-w-md rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden animate-sheet-up sm:animate-modal-in focus:outline-none"
           >
             <div className="px-5 pt-5 pb-4 flex items-start gap-3.5">
               <div

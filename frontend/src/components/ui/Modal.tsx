@@ -91,7 +91,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} cdh-modal-backdrop animate-backdrop-in`}
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 ${MODAL_BACKDROP_VIEWPORT_CLASS} bg-[var(--cdh-backdrop-scrim)] backdrop-blur-[6px] animate-backdrop-in`}
       onMouseDown={(e) => {
         if (canClose && e.target === e.currentTarget) {
           onClose();
@@ -104,7 +104,7 @@ export const Modal: React.FC<ModalProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`cdh-glass-overlay cdh-modal-panel w-full ${maxWidthClass} rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden ${MODAL_SHEET_MAX_HEIGHT_CLASS} flex flex-col animate-sheet-up sm:animate-modal-in focus:outline-none`}
+        className={`cdh-glass-overlay w-full ${maxWidthClass} rounded-t-cdh-2xl sm:rounded-cdh-2xl overflow-hidden ${MODAL_SHEET_MAX_HEIGHT_CLASS} flex flex-col animate-sheet-up sm:animate-modal-in focus:outline-none`}
       >
         {headerNode}
 
