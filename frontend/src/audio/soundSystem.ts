@@ -47,6 +47,7 @@ class SilkWaterSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private silentBuffer: AudioBuffer | null = null;
   private enabled = DEFAULT_SOUND_ENABLED;
   private volume = DEFAULT_SOUND_VOLUME;
   private lastPlayedAt: Partial<Record<SoundCue, number>> = {};
@@ -59,7 +60,7 @@ class SilkWaterSoundEngine {
     if (typeof opts.volume === 'number' && Number.isFinite(opts.volume)) {
       this.volume = Math.max(0.05, Math.min(0.6, opts.volume));
     }
-    if (this.masterGain && this.ctx) {
+    if (this.masterGain && this.ctx && !this.isContextClosed(this.ctx)) {
       this.masterGain.gain.setTargetAtTime(
         this.enabled ? this.volume : 0.0001,
         this.ctx.currentTime,
@@ -72,20 +73,87 @@ class SilkWaterSoundEngine {
     return { enabled: this.enabled, volume: this.volume };
   }
 
+  private isContextClosed(ctx: AudioContext): boolean {
+    return (ctx.state as string) === 'closed';
+  }
+
+  private resetContext(): void {
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    this.masterGain = null;
+    this.noiseBuffer = null;
+    this.silentBuffer = null;
+    if (oldCtx && !this.isContextClosed(oldCtx)) {
+      void oldCtx.close().catch(() => {});
+    }
+  }
+
+  private wakeContext(ctx: AudioContext, playSilentPulse: boolean): void {
+    if (this.isContextClosed(ctx)) {
+      if (this.ctx === ctx) this.resetContext();
+      return;
+    }
+
+    // Sur iOS WebKit, AudioContext.state peut valoir 'interrupted' (hors spec TS standard) en plus de 'suspended'.
+    if ((ctx.state as string) !== 'running') {
+      void ctx.resume().catch(() => {
+        if (this.ctx === ctx && this.isContextClosed(ctx)) {
+          this.resetContext();
+        }
+      });
+
+      if (playSilentPulse && this.silentBuffer) {
+        try {
+          const pulse = ctx.createBufferSource();
+          pulse.buffer = this.silentBuffer;
+          pulse.connect(ctx.destination);
+          pulse.start(0);
+          pulse.onended = () => {
+            pulse.disconnect();
+          };
+        } catch {
+          // Ignore si le contexte refuse la lecture avant reprise complète
+        }
+      }
+    }
+  }
+
   public installUnlockListener(): void {
     if (this.unlockListenersInstalled || typeof window === 'undefined') return;
     this.unlockListenersInstalled = true;
 
-    const handleFirstGesture = () => {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume().catch(() => {});
+    const handleUserGesture = () => {
+      if (!this.enabled || !this.ctx) return;
+      if (this.isContextClosed(this.ctx)) {
+        this.resetContext();
+        return;
       }
-      window.removeEventListener('pointerdown', handleFirstGesture, true);
-      window.removeEventListener('keydown', handleFirstGesture, true);
+      if ((this.ctx.state as string) !== 'running') {
+        this.wakeContext(this.ctx, true);
+      }
     };
 
-    window.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
-    window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
+    const handleForeground = () => {
+      if (!this.enabled || !this.ctx) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (this.isContextClosed(this.ctx)) {
+        this.resetContext();
+        return;
+      }
+      if ((this.ctx.state as string) !== 'running') {
+        this.wakeContext(this.ctx, false);
+      }
+    };
+
+    // Écouteurs persistants : sur iOS, un retour d'arrière-plan ou le retrait du mode silencieux
+    // peut laisser l'AudioContext en 'interrupted'/'suspended' et nécessiter un nouveau geste utilisateur.
+    window.addEventListener('pointerdown', handleUserGesture, { capture: true, passive: true });
+    window.addEventListener('touchend', handleUserGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', handleUserGesture, { capture: true, passive: true });
+    window.addEventListener('pageshow', handleForeground, { passive: true });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleForeground, { passive: true });
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -95,33 +163,46 @@ class SilkWaterSoundEngine {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
 
+    if (this.ctx && this.isContextClosed(this.ctx)) {
+      this.resetContext();
+    }
+
     if (!this.ctx) {
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
+      const ctx = new AudioCtx();
+      this.ctx = ctx;
+      this.masterGain = ctx.createGain();
       this.masterGain.gain.value = this.enabled ? this.volume : 0.0001;
 
-      const hp = this.ctx.createBiquadFilter();
+      const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = 120;
 
-      const damping = this.ctx.createBiquadFilter();
+      const damping = ctx.createBiquadFilter();
       damping.type = 'lowpass';
       damping.frequency.value = 3200;
 
       this.masterGain.connect(hp);
       hp.connect(damping);
-      damping.connect(this.ctx.destination);
+      damping.connect(ctx.destination);
 
-      const sampleCount = Math.floor(this.ctx.sampleRate * 0.45);
-      this.noiseBuffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+      const sampleCount = Math.floor(ctx.sampleRate * 0.45);
+      this.noiseBuffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
       const data = this.noiseBuffer.getChannelData(0);
       for (let i = 0; i < sampleCount; i++) {
         data[i] = Math.random() * 2 - 1;
       }
+
+      this.silentBuffer = ctx.createBuffer(1, 1, 22050);
+
+      ctx.addEventListener('statechange', () => {
+        if (this.ctx === ctx && this.isContextClosed(ctx)) {
+          this.resetContext();
+        }
+      });
     }
 
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
+    if ((this.ctx.state as string) !== 'running') {
+      this.wakeContext(this.ctx, false);
     }
 
     return this.ctx;
