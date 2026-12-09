@@ -21,6 +21,7 @@ import { ensureWhiteTextContrast } from '../../utils/color';
 import { hasFinalDecision } from '../../utils/questions';
 import { getTaskAssigneeIds } from '../../utils/assignees';
 import { playSound } from '../../audio/soundSystem';
+import { triggerHaptic } from '../../audio/hapticSystem';
 import { AnimatedNumber, Avatar } from '../ui';
 import { useCrystalDockState } from './CrystalDockContext';
 import { FluidOrb } from './FluidOrb';
@@ -583,11 +584,6 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       if (armed && !st.crossedTarget) {
         st.crossedTarget = true;
         playSound('swipeArm');
-        try {
-          navigator.vibrate?.(8);
-        } catch {
-          // vibrate optionnel
-        }
       } else if (!armed) {
         st.crossedTarget = false;
       }
@@ -639,11 +635,6 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       if (armed && !st.crossedTarget) {
         st.crossedTarget = true;
         playSound('swipeArm');
-        try {
-          navigator.vibrate?.(8);
-        } catch {
-          // vibrate optionnel
-        }
       } else if (!armed) {
         st.crossedTarget = false;
       }
@@ -759,11 +750,6 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       setScrubTargetId((prev) => {
         if (prev !== hit && hit) {
           playSound('dockScrub');
-          try {
-            navigator.vibrate?.(6);
-          } catch {
-            // vibrate optionnel
-          }
         }
         return hit;
       });
@@ -823,11 +809,6 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
               { scale: 1.75, opacity: 0, duration: 0.42, ease: 'power2.out' }
             );
           }
-          try {
-            navigator.vibrate?.(12);
-          } catch {
-            // vibrate optionnel
-          }
           onChangeTabRef.current(targetTab.id);
         } else if (Math.abs(dx) >= MOBILE_SWIPE_ENGAGE_PX) {
           playSound('boundary');
@@ -865,11 +846,6 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
               { scale: 0.88, opacity: 0.95 },
               { scale: 1.75, opacity: 0, duration: 0.42, ease: 'power2.out' }
             );
-          }
-          try {
-            navigator.vibrate?.(12);
-          } catch {
-            // vibrate optionnel
           }
           playSound('tab', { dir: 1, up: true });
           action.run();
@@ -998,11 +974,7 @@ export const CrystalControlDock: React.FC<CrystalControlDockProps> = ({
       pressStateRef.current.longTriggered = true;
       setHoldProgress(1);
       setOpen(true);
-      try {
-        navigator.vibrate?.(16);
-      } catch {
-        // vibrate optionnel
-      }
+      triggerHaptic('heavy');
     }, MOBILE_HOLD_DURATION_MS);
   };
 

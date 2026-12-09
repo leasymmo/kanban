@@ -7,6 +7,8 @@
  * déconnexion des BufferSourceNodes, anti-saturation mobile (highpass 120 Hz) et throttling.
  */
 
+import { triggerCueHaptic } from './hapticSystem';
+
 export type SoundCue =
   | 'create'
   | 'update'
@@ -474,6 +476,7 @@ class SilkWaterSoundEngine {
 export const soundSystem = new SilkWaterSoundEngine();
 
 export function playSound(cue: SoundCue, opts?: PlaySoundOptions): void {
+  triggerCueHaptic(cue, opts);
   soundSystem.play(cue, opts);
 }
 

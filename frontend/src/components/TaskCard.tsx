@@ -13,6 +13,7 @@ import { buildSubtaskTree, calculateSubtaskStats } from '../utils/subtasks';
 import { getTaskAssigneeIds, getTaskAssignees } from '../utils/assignees';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { playSound } from '../audio/soundSystem';
+import { triggerHaptic } from '../audio/hapticSystem';
 import { ArrowRight, Check, CheckSquare, ChevronDown, Edit3, RotateCcw, Trash2 } from 'lucide-react';
 
 interface TaskCardProps {
@@ -169,11 +170,7 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
         ? window.setTimeout(() => {
             if (swipeRef.current.active && !swipeRef.current.aborted) {
               swipeRef.current.armedByHold = true;
-              try {
-                navigator.vibrate?.(8);
-              } catch {
-                // Ignore vibration denial
-              }
+              triggerHaptic('light');
             }
           }, 150)
         : null,
@@ -215,11 +212,6 @@ const TaskCardComponent: React.FC<TaskCardProps> = ({
     if (armed && !st.armedSoundPlayed) {
       st.armedSoundPlayed = true;
       playSound('swipeArm');
-      try {
-        navigator.vibrate?.(10);
-      } catch {
-        // Ignore vibration denial
-      }
     } else if (!armed) {
       st.armedSoundPlayed = false;
     }
