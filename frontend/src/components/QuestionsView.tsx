@@ -156,21 +156,6 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
               {q.details}
             </p>
           )}
-
-          <div className="cdh-accordion-panel" data-open={hasFinalDecision ? 'true' : 'false'}>
-            <div className="cdh-accordion-inner">
-              <div className="cdh-accordion-content">
-                {(hasFinalDecision || lastDecisionRef.current) && (
-                  <div className="text-xs px-2.5 py-1.5 rounded-cdh-md bg-[var(--cdh-success-soft)] text-[var(--cdh-text-primary)] border border-[var(--cdh-success)]/25">
-                    <span className="font-bold text-[var(--cdh-success)]">Décision : </span>
-                    <span className="whitespace-pre-line break-words">
-                      {hasFinalDecision ? q.final_answer : lastDecisionRef.current}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
         </div>
 
         {(canModifyQuestion || canDeleteQuestion) && (
@@ -199,6 +184,24 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
             )}
           </div>
         )}
+      </div>
+
+      <div
+        className={`cdh-accordion-panel w-full ${hasFinalDecision ? '' : '!mt-0'}`}
+        data-open={hasFinalDecision ? 'true' : 'false'}
+      >
+        <div className="cdh-accordion-inner">
+          <div className="cdh-accordion-content">
+            {(hasFinalDecision || lastDecisionRef.current) && (
+              <div className="w-full text-xs px-2.5 py-1.5 rounded-cdh-md bg-[var(--cdh-success-soft)] text-[var(--cdh-text-primary)] border border-[var(--cdh-success)]/25">
+                <span className="font-bold text-[var(--cdh-success)]">Décision : </span>
+                <span className="whitespace-pre-line break-words">
+                  {hasFinalDecision ? q.final_answer : lastDecisionRef.current}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {hasAnswersSection && (
