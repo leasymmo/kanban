@@ -229,6 +229,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
             <Input
               label={isCreating ? 'Mot de passe *' : 'Nouveau mot de passe'}
               type="password"
+              autoComplete="new-password"
               required={isCreating}
               placeholder={isCreating ? 'Minimum 6 caractères' : 'Laisser vide pour conserver'}
               value={formData.password}

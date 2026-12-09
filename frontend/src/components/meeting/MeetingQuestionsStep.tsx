@@ -172,6 +172,7 @@ const MeetingQuestionCard: React.FC<MeetingQuestionCardProps> = React.memo(({
               onChange={(e) => onChangeDecisionInput(q.id, e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   e.preventDefault();
                   onSaveDecision(q.id, true);
                 }

@@ -252,6 +252,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
                                 if (e.key === 'Escape') {
                                   onCancelEditAnswer();
                                 } else if (e.key === 'Enter' && !e.shiftKey) {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                                   e.preventDefault();
                                   onSaveEditedAnswer(ans.id);
                                 }
@@ -322,6 +323,7 @@ const QuestionCard: React.FC<QuestionCardProps> = React.memo(({
                 onChange={(e) => onChangeNewAnswerDraft(q.id, e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     e.preventDefault();
                     onSendAnswer(q.id);
                   }

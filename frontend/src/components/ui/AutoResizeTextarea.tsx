@@ -110,6 +110,7 @@ export const AutoResizeTextarea = React.forwardRef<HTMLTextAreaElement, AutoResi
 
     const handleKeyDown: React.KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
       if (singleLine && e.key === 'Enter') {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         if (enterAction === 'blur') {
           e.currentTarget.blur();

@@ -137,6 +137,7 @@ const AddRootSubtaskForm = React.memo<{
         onChange={(e) => setNewRootTitle(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             e.preventDefault();
             handleAdd();
           }
@@ -185,6 +186,7 @@ const AddChildSubtaskForm = React.memo<{
         onChange={(e) => setNewChildTitle(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             e.preventDefault();
             handleAdd();
           } else if (e.key === 'Escape') {

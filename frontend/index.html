@@ -10,6 +10,7 @@
     <meta name="description" content="Tableau Kanban hebdomadaire, suivi des questions et réunions d'équipe Carré d'Hôtes." />
 
     <!-- PWA & iOS / Android App Meta -->
+    <meta name="color-scheme" content="light dark" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <meta name="theme-color" content="#F2F4F8" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -23,6 +24,8 @@
         if (localStorage.getItem('cdh-theme') === 'dark') {
           document.documentElement.setAttribute('data-theme', 'dark');
           document.documentElement.classList.add('dark');
+          var cm = document.querySelector('meta[name="color-scheme"]');
+          if (cm) cm.setAttribute('content', 'dark');
           var tm = document.querySelector('meta[name="theme-color"]');
           if (tm) tm.setAttribute('content', '#0B0F17');
           var am = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
