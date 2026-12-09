@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { TaskDueStateFilter, TaskPriority, TaskStatus, Property, User } from '../types';
+import { Task, TaskDueStateFilter, TaskMarker, TaskPriority, TaskStatus, Property, User } from '../types';
 import { AssigneeFilter, getUserPreferences, saveUserPreferences } from '../utils/cookies';
 
 export type { AssigneeFilter };
@@ -24,6 +24,26 @@ export const TASK_DUE_STATE_OPTIONS: { id: TaskDueStateFilter; label: string }[]
   { id: 'without_date', label: 'Sans échéance' },
 ];
 
+export const TASK_MARKER_OPTIONS: { id: TaskMarker; label: string; dotClass: string }[] = [
+  { id: 'none', label: 'Sans marqueur', dotClass: 'bg-slate-400' },
+  { id: 'starred', label: 'Prioritaires / étoilées', dotClass: 'bg-amber-500' },
+  { id: 'unplanned', label: 'Ajoutées hors réunion', dotClass: 'bg-sky-500' },
+];
+
+export function doesTaskMatchMarkers(
+  task: Pick<Task, 'is_starred' | 'is_unplanned'>,
+  hiddenMarkers: readonly TaskMarker[]
+): boolean {
+  if (hiddenMarkers.length === 0) return true;
+  const isStarred = Boolean(task.is_starred);
+  const isUnplanned = Boolean(task.is_unplanned);
+  return (
+    (!hiddenMarkers.includes('none') && !isStarred && !isUnplanned) ||
+    (!hiddenMarkers.includes('starred') && isStarred) ||
+    (!hiddenMarkers.includes('unplanned') && isUnplanned)
+  );
+}
+
 export interface TaskServerFilterState {
   taskFilter: AssigneeFilter;
   taskSearchQuery: string;
@@ -31,8 +51,7 @@ export interface TaskServerFilterState {
   hiddenStatuses: TaskStatus[];
   hiddenPriorities: TaskPriority[];
   taskDueState: TaskDueStateFilter;
-  taskStarredOnly: boolean;
-  taskUnplannedOnly: boolean;
+  hiddenMarkers: TaskMarker[];
 }
 
 /**
@@ -61,11 +80,8 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
   const [taskDueState, setTaskDueStateState] = useState<TaskDueStateFilter>(
     initialPrefs.taskDueState ?? 'all'
   );
-  const [taskStarredOnly, setTaskStarredOnlyState] = useState<boolean>(
-    initialPrefs.taskStarredOnly ?? false
-  );
-  const [taskUnplannedOnly, setTaskUnplannedOnlyState] = useState<boolean>(
-    initialPrefs.taskUnplannedOnly ?? false
+  const [hiddenMarkers, setHiddenMarkersState] = useState<TaskMarker[]>(
+    initialPrefs.hiddenMarkers ?? []
   );
 
   // Recharger les préférences uniquement si l'utilisateur connecté change réellement
@@ -79,8 +95,7 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
     setHiddenStatusesState(prefs.hiddenStatuses ?? []);
     setHiddenPrioritiesState(prefs.hiddenPriorities ?? []);
     setTaskDueStateState(prefs.taskDueState ?? 'all');
-    setTaskStarredOnlyState(prefs.taskStarredOnly ?? false);
-    setTaskUnplannedOnlyState(prefs.taskUnplannedOnly ?? false);
+    setHiddenMarkersState(prefs.hiddenMarkers ?? []);
   }, [userId]);
 
   const setTaskFilter = useCallback(
@@ -131,18 +146,23 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
     [userId]
   );
 
-  const setTaskStarredOnly = useCallback(
-    (next: boolean) => {
-      setTaskStarredOnlyState(next);
-      if (userId) saveUserPreferences(userId, { taskStarredOnly: next });
+  const setHiddenMarkers = useCallback(
+    (next: TaskMarker[]) => {
+      setHiddenMarkersState(next);
+      if (userId) saveUserPreferences(userId, { hiddenMarkers: next });
     },
     [userId]
   );
 
-  const setTaskUnplannedOnly = useCallback(
-    (next: boolean) => {
-      setTaskUnplannedOnlyState(next);
-      if (userId) saveUserPreferences(userId, { taskUnplannedOnly: next });
+  const toggleMarkerVisibility = useCallback(
+    (marker: TaskMarker) => {
+      setHiddenMarkersState((prev) => {
+        const next = prev.includes(marker)
+          ? prev.filter((m) => m !== marker)
+          : [...prev, marker];
+        if (userId) saveUserPreferences(userId, { hiddenMarkers: next });
+        return next;
+      });
     },
     [userId]
   );
@@ -197,8 +217,7 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
     setHiddenStatusesState([]);
     setHiddenPrioritiesState([]);
     setTaskDueStateState('all');
-    setTaskStarredOnlyState(false);
-    setTaskUnplannedOnlyState(false);
+    setHiddenMarkersState([]);
     if (userId) {
       saveUserPreferences(userId, {
         taskSearchQuery: '',
@@ -206,8 +225,7 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
         hiddenStatuses: [],
         hiddenPriorities: [],
         taskDueState: 'all',
-        taskStarredOnly: false,
-        taskUnplannedOnly: false,
+        hiddenMarkers: [],
       });
     }
   }, [userId]);
@@ -218,8 +236,7 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
     hiddenStatuses.length > 0 ||
     hiddenPriorities.length > 0 ||
     taskDueState !== 'all' ||
-    taskStarredOnly ||
-    taskUnplannedOnly;
+    hiddenMarkers.length > 0;
 
   return useMemo(
     () => ({
@@ -235,10 +252,9 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
       setHiddenPriorities,
       taskDueState,
       setTaskDueState,
-      taskStarredOnly,
-      setTaskStarredOnly,
-      taskUnplannedOnly,
-      setTaskUnplannedOnly,
+      hiddenMarkers,
+      setHiddenMarkers,
+      toggleMarkerVisibility,
       allPropertyFilterIds,
       togglePropertyVisibility,
       toggleStatusVisibility,
@@ -259,10 +275,9 @@ export function useTaskFilters(properties: Property[], currentUser: User | null)
       setHiddenPriorities,
       taskDueState,
       setTaskDueState,
-      taskStarredOnly,
-      setTaskStarredOnly,
-      taskUnplannedOnly,
-      setTaskUnplannedOnly,
+      hiddenMarkers,
+      setHiddenMarkers,
+      toggleMarkerVisibility,
       allPropertyFilterIds,
       togglePropertyVisibility,
       toggleStatusVisibility,

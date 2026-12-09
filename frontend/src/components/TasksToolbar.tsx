@@ -6,10 +6,12 @@ import {
   TaskPriority,
   TaskStatus,
   TaskDueStateFilter,
+  TaskMarker,
 } from '../types';
 import {
   AssigneeFilter,
   TASK_DUE_STATE_OPTIONS,
+  TASK_MARKER_OPTIONS,
   TASK_PRIORITY_OPTIONS,
   TASK_STATUS_OPTIONS,
 } from '../hooks/useTaskFilters';
@@ -56,10 +58,9 @@ interface TasksToolbarProps {
   onSetHiddenPriorities: (priorities: TaskPriority[]) => void;
   taskDueState: TaskDueStateFilter;
   onChangeDueState: (state: TaskDueStateFilter) => void;
-  taskStarredOnly: boolean;
-  onToggleStarredOnly: () => void;
-  taskUnplannedOnly: boolean;
-  onToggleUnplannedOnly: () => void;
+  hiddenMarkers: TaskMarker[];
+  onToggleMarker: (marker: TaskMarker) => void;
+  onSetHiddenMarkers: (markers: TaskMarker[]) => void;
   hasActiveFilters: boolean;
   onResetFilters: () => void;
   taskViewMode: TaskViewMode;
@@ -90,10 +91,11 @@ const DUE_OPTIONS: MultiFilterOption<TaskDueStateFilter>[] = TASK_DUE_STATE_OPTI
   label: d.label,
 }));
 
-const FLAG_OPTIONS: MultiFilterOption<'starred' | 'unplanned'>[] = [
-  { id: 'starred', label: 'Prioritaires / étoilées', dotClass: 'bg-amber-500' },
-  { id: 'unplanned', label: 'Ajoutées hors réunion', dotClass: 'bg-sky-500' },
-];
+const MARKER_OPTIONS: MultiFilterOption<TaskMarker>[] = TASK_MARKER_OPTIONS.map((m) => ({
+  id: m.id,
+  label: m.label,
+  dotClass: m.dotClass,
+}));
 
 const BOARD_SORT_OPTIONS: SortOptionItem<TaskBoardSortKey>[] = [
   { id: 'position', label: 'Ordre manuel' },
@@ -103,6 +105,7 @@ const BOARD_SORT_OPTIONS: SortOptionItem<TaskBoardSortKey>[] = [
 
 const ALL_STATUS_IDS = TASK_STATUS_OPTIONS.map((s) => s.id);
 const ALL_PRIORITY_IDS = TASK_PRIORITY_OPTIONS.map((p) => p.id);
+const ALL_MARKER_IDS = TASK_MARKER_OPTIONS.map((m) => m.id);
 
 export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
   currentUser,
@@ -125,10 +128,9 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
   onSetHiddenPriorities,
   taskDueState,
   onChangeDueState,
-  taskStarredOnly,
-  onToggleStarredOnly,
-  taskUnplannedOnly,
-  onToggleUnplannedOnly,
+  hiddenMarkers,
+  onToggleMarker,
+  onSetHiddenMarkers,
   hasActiveFilters,
   onResetFilters,
   taskViewMode,
@@ -153,13 +155,6 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
     ],
     [properties]
   );
-
-  const hiddenFlagIds = useMemo<('starred' | 'unplanned')[]>(() => {
-    const hidden: ('starred' | 'unplanned')[] = [];
-    if (!taskStarredOnly) hidden.push('starred');
-    if (!taskUnplannedOnly) hidden.push('unplanned');
-    return hidden;
-  }, [taskStarredOnly, taskUnplannedOnly]);
 
   const filterSections = useMemo<FilterAccordionSection<any>[]>(
     () => [
@@ -205,22 +200,13 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
       },
       {
         id: 'markers',
-        title: 'Marqueurs uniquement',
+        title: 'Marqueurs',
         icon: <Sparkles className="w-3.5 h-3.5 text-[var(--cdh-text-tertiary)] shrink-0" strokeWidth={2} />,
-        options: FLAG_OPTIONS,
-        hiddenIds: hiddenFlagIds,
-        onToggle: (id: 'starred' | 'unplanned') => {
-          if (id === 'starred') onToggleStarredOnly();
-          else onToggleUnplannedOnly();
-        },
-        onSelectAll: () => {
-          if (!taskStarredOnly) onToggleStarredOnly();
-          if (!taskUnplannedOnly) onToggleUnplannedOnly();
-        },
-        onSelectNone: () => {
-          if (taskStarredOnly) onToggleStarredOnly();
-          if (taskUnplannedOnly) onToggleUnplannedOnly();
-        },
+        options: MARKER_OPTIONS,
+        hiddenIds: hiddenMarkers,
+        onToggle: onToggleMarker,
+        onSelectAll: () => onSetHiddenMarkers([]),
+        onSelectNone: () => onSetHiddenMarkers(ALL_MARKER_IDS),
       },
     ],
     [
@@ -237,11 +223,9 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
       allPropertyFilterIds,
       taskDueState,
       onChangeDueState,
-      hiddenFlagIds,
-      taskStarredOnly,
-      taskUnplannedOnly,
-      onToggleStarredOnly,
-      onToggleUnplannedOnly,
+      hiddenMarkers,
+      onToggleMarker,
+      onSetHiddenMarkers,
     ]
   );
 
@@ -323,21 +307,59 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
       });
     }
 
-    if (taskStarredOnly) {
+    if (hiddenMarkers.length === 1) {
+      const hidden = hiddenMarkers[0];
+      if (hidden === 'none') {
+        chips.push({
+          id: 'marker-no-none',
+          label: 'Avec marqueur uniquement',
+          dotClass: 'bg-slate-400',
+          onRemove: () => onToggleMarker('none'),
+        });
+      } else if (hidden === 'starred') {
+        chips.push({
+          id: 'marker-no-starred',
+          label: 'Sans prioritaires',
+          dotClass: 'bg-amber-500',
+          onRemove: () => onToggleMarker('starred'),
+        });
+      } else {
+        chips.push({
+          id: 'marker-no-unplanned',
+          label: 'Sans hors réunion',
+          dotClass: 'bg-sky-500',
+          onRemove: () => onToggleMarker('unplanned'),
+        });
+      }
+    } else if (hiddenMarkers.length === 2) {
+      const visible = ALL_MARKER_IDS.find((m) => !hiddenMarkers.includes(m));
+      if (visible === 'starred') {
+        chips.push({
+          id: 'marker-only-starred',
+          label: 'Prioritaires uniquement',
+          dotClass: 'bg-amber-500',
+          onRemove: () => onSetHiddenMarkers([]),
+        });
+      } else if (visible === 'unplanned') {
+        chips.push({
+          id: 'marker-only-unplanned',
+          label: 'Hors réunion uniquement',
+          dotClass: 'bg-sky-500',
+          onRemove: () => onSetHiddenMarkers([]),
+        });
+      } else if (visible === 'none') {
+        chips.push({
+          id: 'marker-only-none',
+          label: 'Sans marqueur uniquement',
+          dotClass: 'bg-slate-400',
+          onRemove: () => onSetHiddenMarkers([]),
+        });
+      }
+    } else if (hiddenMarkers.length >= 3) {
       chips.push({
-        id: 'starred',
-        label: 'Prioritaires',
-        dotClass: 'bg-amber-500',
-        onRemove: onToggleStarredOnly,
-      });
-    }
-
-    if (taskUnplannedOnly) {
-      chips.push({
-        id: 'unplanned',
-        label: 'Hors réunion',
-        dotClass: 'bg-sky-500',
-        onRemove: onToggleUnplannedOnly,
+        id: 'markers-group',
+        label: 'Marqueurs filtrés (0/3)',
+        onRemove: () => onSetHiddenMarkers([]),
       });
     }
 
@@ -358,10 +380,9 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = React.memo(({
     onSetHiddenProperties,
     taskDueState,
     onChangeDueState,
-    taskStarredOnly,
-    onToggleStarredOnly,
-    taskUnplannedOnly,
-    onToggleUnplannedOnly,
+    hiddenMarkers,
+    onToggleMarker,
+    onSetHiddenMarkers,
   ]);
 
   return (

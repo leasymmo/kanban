@@ -1,8 +1,9 @@
-import { Question, QuestionAnswersFilter, QuestionDecisionFilter, Task, TaskDueStateFilter, TaskPriority, TaskStatus, User } from '../types';
+import { Question, QuestionAnswersFilter, QuestionDecisionFilter, Task, TaskDueStateFilter, TaskMarker, TaskPriority, TaskStatus, User } from '../types';
 import { AssigneeFilter } from './cookies';
 import { hasFinalDecision } from './questions';
 import { isTaskOverdue } from './subtasks';
 import { getTaskAssigneeIds } from './assignees';
+import { doesTaskMatchMarkers } from '../hooks/useTaskFilters';
 import type { CreatedTaskBatch } from './taskMotion';
 
 export interface TaskFilterSnapshot {
@@ -12,8 +13,7 @@ export interface TaskFilterSnapshot {
   hiddenStatuses: TaskStatus[];
   hiddenPriorities: TaskPriority[];
   taskDueState: TaskDueStateFilter;
-  taskStarredOnly: boolean;
-  taskUnplannedOnly: boolean;
+  hiddenMarkers: TaskMarker[];
 }
 
 export interface TaskFilterSetters {
@@ -23,8 +23,7 @@ export interface TaskFilterSetters {
   setHiddenStatuses: (next: TaskStatus[]) => void;
   setHiddenPriorities: (next: TaskPriority[]) => void;
   setTaskDueState: (next: TaskDueStateFilter) => void;
-  setTaskStarredOnly: (next: boolean) => void;
-  setTaskUnplannedOnly: (next: boolean) => void;
+  setHiddenMarkers: (next: TaskMarker[]) => void;
 }
 
 /**
@@ -117,11 +116,21 @@ export function adaptTaskFiltersForCreatedTasks(
   }
 
   // 7. Marqueurs
-  if (filters.taskStarredOnly && createdTasks.some((t) => !t.is_starred)) {
-    setters.setTaskStarredOnly(false);
-  }
-  if (filters.taskUnplannedOnly && createdTasks.some((t) => !t.is_unplanned)) {
-    setters.setTaskUnplannedOnly(false);
+  if (filters.hiddenMarkers.length > 0) {
+    let nextHiddenMarkers = [...filters.hiddenMarkers];
+    for (const t of createdTasks) {
+      if (doesTaskMatchMarkers(t, nextHiddenMarkers)) continue;
+      if (t.is_starred) {
+        nextHiddenMarkers = nextHiddenMarkers.filter((m) => m !== 'starred');
+      } else if (t.is_unplanned) {
+        nextHiddenMarkers = nextHiddenMarkers.filter((m) => m !== 'unplanned');
+      } else {
+        nextHiddenMarkers = nextHiddenMarkers.filter((m) => m !== 'none');
+      }
+    }
+    if (nextHiddenMarkers.length !== filters.hiddenMarkers.length) {
+      setters.setHiddenMarkers(nextHiddenMarkers);
+    }
   }
 }
 

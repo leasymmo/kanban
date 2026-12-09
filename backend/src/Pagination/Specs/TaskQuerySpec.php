@@ -22,6 +22,7 @@ final class TaskQuerySpec
     public const BOARD_STATUSES = ['todo', 'in_progress', 'blocked', 'done'];
     public const VALID_PRIORITIES = ['low', 'medium', 'high'];
     public const VALID_DUE_STATES = ['all', 'overdue', 'with_date', 'without_date'];
+    public const VALID_MARKERS = ['none', 'starred', 'unplanned'];
 
     public static function buildSortSpec(PDO $db, string $sprintStatus = 'active'): SortSpec
     {
@@ -300,6 +301,28 @@ final class TaskQuerySpec
         $isNew = QueryFilter::parseOptionalBool($params, 'is_new');
         if ($isNew !== null) {
             $filter->addRawClause('st.is_new = ?', [$isNew]);
+        }
+
+        $excludeMarkers = QueryFilter::parseStringList($params, ['exclude_marker', 'exclude_markers'], self::VALID_MARKERS);
+        if ($excludeMarkers !== null && !empty($excludeMarkers)) {
+            $includedMarkers = array_values(array_diff(self::VALID_MARKERS, $excludeMarkers));
+            if (empty($includedMarkers)) {
+                $filter->markEmpty();
+            } elseif (count($includedMarkers) < count(self::VALID_MARKERS)) {
+                $markerClauses = [];
+                foreach ($includedMarkers as $marker) {
+                    if ($marker === 'none') {
+                        $markerClauses[] = '(COALESCE(st.is_starred, 0) = 0 AND COALESCE(st.is_unplanned, 0) = 0)';
+                    } elseif ($marker === 'starred') {
+                        $markerClauses[] = 'COALESCE(st.is_starred, 0) = 1';
+                    } elseif ($marker === 'unplanned') {
+                        $markerClauses[] = 'COALESCE(st.is_unplanned, 0) = 1';
+                    }
+                }
+                if (!empty($markerClauses)) {
+                    $filter->addRawClause('(' . implode(' OR ', $markerClauses) . ')');
+                }
+            }
         }
 
         // 7. Recherche textuelle (titre, description, logement, sous-tâches visibles)

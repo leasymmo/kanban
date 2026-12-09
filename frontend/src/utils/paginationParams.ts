@@ -3,6 +3,7 @@ import {
   QuestionDecisionFilter,
   QuestionSortKey,
   TaskDueStateFilter,
+  TaskMarker,
   TaskPriority,
   TaskStatus,
 } from '../types';
@@ -25,8 +26,7 @@ export interface TaskQueryCriteria {
   hiddenPriorities: TaskPriority[];
   hiddenPropertyIds: number[];
   dueState: TaskDueStateFilter;
-  starredOnly: boolean;
-  unplannedOnly: boolean;
+  hiddenMarkers: TaskMarker[];
   hideEmptyProperties: boolean;
   listSortBy: TaskListSortKey;
   listSortDir: TaskListSortDir;
@@ -94,11 +94,8 @@ export function buildTaskQueryParams(criteria: TaskQueryCriteria): QueryParamsIn
   if (criteria.dueState !== 'all') {
     params.due_state = criteria.dueState;
   }
-  if (criteria.starredOnly) {
-    params.is_starred = 1;
-  }
-  if (criteria.unplannedOnly) {
-    params.is_unplanned = 1;
+  if (criteria.hiddenMarkers.length > 0) {
+    params.exclude_marker = criteria.hiddenMarkers;
   }
 
   return params;
@@ -114,8 +111,7 @@ export function serializeTaskCriteriaSignature(criteria: TaskQueryCriteria): str
     hiddenPriorities: [...criteria.hiddenPriorities].sort(),
     hiddenPropertyIds: [...criteria.hiddenPropertyIds].sort((a, b) => a - b),
     dueState: criteria.dueState,
-    starredOnly: criteria.starredOnly,
-    unplannedOnly: criteria.unplannedOnly,
+    hiddenMarkers: [...criteria.hiddenMarkers].sort(),
     hideEmptyProperties: criteria.viewMode === 'property' ? criteria.hideEmptyProperties : false,
     sortBy: criteria.viewMode === 'list' ? criteria.listSortBy : criteria.boardSortBy,
     sortDir: criteria.viewMode === 'list' ? criteria.listSortDir : criteria.boardSortDir,
@@ -180,8 +176,7 @@ export function buildSprintDetailsRequestParams(userId: number | null, sprintId?
     hiddenPriorities: prefs.hiddenPriorities ?? [],
     hiddenPropertyIds: prefs.hiddenPropertyIds ?? [],
     dueState: prefs.taskDueState ?? 'all',
-    starredOnly: prefs.taskStarredOnly ?? false,
-    unplannedOnly: prefs.taskUnplannedOnly ?? false,
+    hiddenMarkers: prefs.hiddenMarkers ?? [],
     hideEmptyProperties: prefs.hideEmptyProperties ?? true,
     listSortBy: prefs.taskListSortBy ?? 'priority',
     listSortDir: prefs.taskListSortDir ?? 'asc',

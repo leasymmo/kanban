@@ -9,6 +9,7 @@ import {
   PaginationMeta,
   TaskFacets,
   TaskDueStateFilter,
+  TaskMarker,
 } from '../types';
 import { CreatedTaskBatch } from '../utils/taskMotion';
 import { AssigneeFilter } from '../hooks/useTaskFilters';
@@ -57,10 +58,9 @@ interface TasksTabProps {
   onSetHiddenPriorities: (priorities: TaskPriority[]) => void;
   taskDueState: TaskDueStateFilter;
   onChangeDueState: (state: TaskDueStateFilter) => void;
-  taskStarredOnly: boolean;
-  onToggleStarredOnly: () => void;
-  taskUnplannedOnly: boolean;
-  onToggleUnplannedOnly: () => void;
+  hiddenMarkers: TaskMarker[];
+  onToggleMarker: (marker: TaskMarker) => void;
+  onSetHiddenMarkers: (markers: TaskMarker[]) => void;
   hasActiveFilters: boolean;
   onResetFilters: () => void;
   // Préférences Tableau & Tri
@@ -132,10 +132,9 @@ export const TasksTab: React.FC<TasksTabProps> = React.memo(({
   onSetHiddenPriorities,
   taskDueState,
   onChangeDueState,
-  taskStarredOnly,
-  onToggleStarredOnly,
-  taskUnplannedOnly,
-  onToggleUnplannedOnly,
+  hiddenMarkers,
+  onToggleMarker,
+  onSetHiddenMarkers,
   hasActiveFilters,
   onResetFilters,
   listSortBy,
@@ -248,10 +247,9 @@ export const TasksTab: React.FC<TasksTabProps> = React.memo(({
         onSetHiddenPriorities={onSetHiddenPriorities}
         taskDueState={taskDueState}
         onChangeDueState={onChangeDueState}
-        taskStarredOnly={taskStarredOnly}
-        onToggleStarredOnly={onToggleStarredOnly}
-        taskUnplannedOnly={taskUnplannedOnly}
-        onToggleUnplannedOnly={onToggleUnplannedOnly}
+        hiddenMarkers={hiddenMarkers}
+        onToggleMarker={onToggleMarker}
+        onSetHiddenMarkers={onSetHiddenMarkers}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={onResetFilters}
         taskViewMode={taskViewMode}

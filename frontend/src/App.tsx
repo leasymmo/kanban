@@ -234,8 +234,7 @@ export const App: React.FC = () => {
       hiddenPriorities: taskFilters.hiddenPriorities,
       hiddenPropertyIds: taskFilters.hiddenPropertyIds,
       dueState: taskFilters.taskDueState,
-      starredOnly: taskFilters.taskStarredOnly,
-      unplannedOnly: taskFilters.taskUnplannedOnly,
+      hiddenMarkers: taskFilters.hiddenMarkers,
       hideEmptyProperties,
       listSortBy: listPrefs.sortBy,
       listSortDir: listPrefs.sortDir,
@@ -249,8 +248,7 @@ export const App: React.FC = () => {
       taskFilters.hiddenPriorities,
       taskFilters.hiddenPropertyIds,
       taskFilters.taskDueState,
-      taskFilters.taskStarredOnly,
-      taskFilters.taskUnplannedOnly,
+      taskFilters.hiddenMarkers,
       hideEmptyProperties,
       listPrefs.sortBy,
       listPrefs.sortDir,
@@ -314,8 +312,7 @@ export const App: React.FC = () => {
         hiddenPriorities: prefs.hiddenPriorities ?? [],
         hiddenPropertyIds: prefs.hiddenPropertyIds ?? [],
         dueState: prefs.taskDueState ?? 'all',
-        starredOnly: prefs.taskStarredOnly ?? false,
-        unplannedOnly: prefs.taskUnplannedOnly ?? false,
+        hiddenMarkers: prefs.hiddenMarkers ?? [],
         hideEmptyProperties: prefs.hideEmptyProperties ?? true,
         listSortBy: prefs.taskListSortBy ?? 'priority',
         listSortDir: prefs.taskListSortDir ?? 'asc',
@@ -1365,14 +1362,9 @@ export const App: React.FC = () => {
                 onSetHiddenPriorities={taskFilters.setHiddenPriorities}
                 taskDueState={taskFilters.taskDueState}
                 onChangeDueState={taskFilters.setTaskDueState}
-                taskStarredOnly={taskFilters.taskStarredOnly}
-                onToggleStarredOnly={() =>
-                  taskFilters.setTaskStarredOnly(!taskFilters.taskStarredOnly)
-                }
-                taskUnplannedOnly={taskFilters.taskUnplannedOnly}
-                onToggleUnplannedOnly={() =>
-                  taskFilters.setTaskUnplannedOnly(!taskFilters.taskUnplannedOnly)
-                }
+                hiddenMarkers={taskFilters.hiddenMarkers}
+                onToggleMarker={taskFilters.toggleMarkerVisibility}
+                onSetHiddenMarkers={taskFilters.setHiddenMarkers}
                 hasActiveFilters={taskFilters.hasActiveFilters}
                 onResetFilters={taskFilters.resetFilters}
                 listSortBy={listPrefs.sortBy}

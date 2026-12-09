@@ -233,6 +233,7 @@ export interface SprintDetailsPayload {
 }
 
 export type TaskDueStateFilter = 'all' | 'overdue' | 'with_date' | 'without_date';
+export type TaskMarker = 'none' | 'starred' | 'unplanned';
 export type QuestionDecisionFilter = 'all' | 'decided' | 'undecided';
 export type QuestionAnswersFilter = 'all' | 'with_answers' | 'without_answers';
 export type QuestionSortKey =

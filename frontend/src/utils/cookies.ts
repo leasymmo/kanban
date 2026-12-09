@@ -3,6 +3,7 @@ import {
   QuestionDecisionFilter,
   QuestionSortKey,
   TaskDueStateFilter,
+  TaskMarker,
   TaskPriority,
   TaskStatus,
 } from '../types';
@@ -49,8 +50,7 @@ export interface UserUiPreferences {
   hiddenStatuses: TaskStatus[];
   hiddenPriorities: TaskPriority[];
   taskDueState: TaskDueStateFilter;
-  taskStarredOnly: boolean;
-  taskUnplannedOnly: boolean;
+  hiddenMarkers: TaskMarker[];
   hideEmptyProperties: boolean;
   taskListSortBy: TaskListSortKey;
   taskListSortDir: TaskListSortDir;
@@ -74,6 +74,7 @@ const VALID_VIEW_MODES = new Set<TaskViewMode>(['kanban', 'property', 'list']);
 const VALID_STATUSES = new Set<TaskStatus>(['todo', 'in_progress', 'blocked', 'done']);
 const VALID_PRIORITIES = new Set<TaskPriority>(['low', 'medium', 'high']);
 const VALID_DUE_STATES = new Set<TaskDueStateFilter>(['all', 'overdue', 'with_date', 'without_date']);
+const VALID_MARKERS = new Set<TaskMarker>(['none', 'starred', 'unplanned']);
 const VALID_LIST_SORTS = new Set<TaskListSortKey>([
   'alpha',
   'status',
@@ -212,12 +213,18 @@ function parsePreferencesRaw(raw: string | null): Partial<UserUiPreferences> {
       prefs.taskDueState = parsed.taskDueState as TaskDueStateFilter;
     }
 
-    if (typeof parsed.taskStarredOnly === 'boolean') {
-      prefs.taskStarredOnly = parsed.taskStarredOnly;
-    }
-
-    if (typeof parsed.taskUnplannedOnly === 'boolean') {
-      prefs.taskUnplannedOnly = parsed.taskUnplannedOnly;
+    if (Array.isArray(parsed.hiddenMarkers)) {
+      prefs.hiddenMarkers = parsed.hiddenMarkers.filter(
+        (m: unknown): m is TaskMarker => typeof m === 'string' && VALID_MARKERS.has(m as TaskMarker)
+      );
+    } else if (parsed.taskStarredOnly === true || parsed.taskUnplannedOnly === true) {
+      if (parsed.taskStarredOnly === true && parsed.taskUnplannedOnly === true) {
+        prefs.hiddenMarkers = ['none'];
+      } else if (parsed.taskStarredOnly === true) {
+        prefs.hiddenMarkers = ['none', 'unplanned'];
+      } else {
+        prefs.hiddenMarkers = ['none', 'starred'];
+      }
     }
 
     if (

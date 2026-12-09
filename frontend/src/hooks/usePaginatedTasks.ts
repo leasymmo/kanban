@@ -17,6 +17,7 @@ import {
 } from '../utils/paginationParams';
 import { TaskViewMode } from '../utils/cookies';
 import { getTaskAssigneeIds } from '../utils/assignees';
+import { doesTaskMatchMarkers } from './useTaskFilters';
 
 const EMPTY_FACETS: TaskFacets = {
   status_counts: { todo: 0, in_progress: 0, blocked: 0, done: 0, pending: 0 },
@@ -75,8 +76,7 @@ function doesTaskMatchCriteria(task: Task, crit: TaskQueryCriteria | null): bool
   if (crit.hiddenStatuses.includes(task.status as TaskStatus)) return false;
   if (crit.hiddenPriorities.includes(task.priority)) return false;
   if (crit.hiddenPropertyIds.includes(task.property_id ?? 0)) return false;
-  if (crit.starredOnly && !task.is_starred) return false;
-  if (crit.unplannedOnly && !task.is_unplanned) return false;
+  if (!doesTaskMatchMarkers(task, crit.hiddenMarkers)) return false;
   if (typeof crit.taskFilter === 'number' && !getTaskAssigneeIds(task).includes(crit.taskFilter)) return false;
   return true;
 }
