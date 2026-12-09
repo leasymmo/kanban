@@ -62,6 +62,24 @@ const SubtaskDetailInlineInput: React.FC<{
 };
 
 /**
+ * Retourne le premier ancêtre scrollable verticalement d'un élément (ex. corps de modale).
+ */
+function findScrollableAncestor(el: HTMLElement | null): HTMLElement | null {
+  let cursor = el?.parentElement ?? null;
+  while (cursor) {
+    const { overflowY } = window.getComputedStyle(cursor);
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+      cursor.scrollHeight > cursor.clientHeight
+    ) {
+      return cursor;
+    }
+    cursor = cursor.parentElement;
+  }
+  return null;
+}
+
+/**
  * Éditeur hiérarchique de sous-tâches avec glisser-déposer par Pointer Events (jusqu'à 4 niveaux).
  */
 export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
@@ -128,6 +146,8 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
 
       dragCleanupRef.current?.();
 
+      const scrollContainer = findScrollableAncestor(subtasksContainerRef.current);
+
       activeDragRef.current = {
         tempId,
         parentKey,
@@ -150,11 +170,13 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
         const container = subtasksContainerRef.current;
         if (!container) return;
 
-        const containerRect = container.getBoundingClientRect();
-        if (moveEvent.clientY < containerRect.top + 28) {
-          container.scrollTop -= 8;
-        } else if (moveEvent.clientY > containerRect.bottom - 28) {
-          container.scrollTop += 8;
+        if (scrollContainer) {
+          const scrollRect = scrollContainer.getBoundingClientRect();
+          if (moveEvent.clientY < scrollRect.top + 28) {
+            scrollContainer.scrollTop -= 8;
+          } else if (moveEvent.clientY > scrollRect.bottom - 28) {
+            scrollContainer.scrollTop += 8;
+          }
         }
 
         const siblingEls = Array.from(
@@ -473,7 +495,7 @@ export const SubtaskTreeEditor: React.FC<SubtaskTreeEditorProps> = ({
       </div>
 
       {nodes.length > 0 && (
-        <div ref={subtasksContainerRef} className="max-h-64 overflow-y-auto pr-1 py-0.5">
+        <div ref={subtasksContainerRef} className="py-0.5">
           {renderSubtaskNodes(nodes, 'root', 0)}
         </div>
       )}
