@@ -192,6 +192,8 @@ export const App: React.FC = () => {
   const sprintReqIdRef = useRef(0);
   const sprintAbortRef = useRef<AbortController | null>(null);
   const crossTabModalTimerRef = useRef<number | null>(null);
+  const tabSwitchTimerRef = useRef<number | null>(null);
+  const pendingTabRef = useRef<'tasks' | 'questions' | 'meeting' | null>(null);
 
   // Modales
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
@@ -534,8 +536,17 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const clearTabSwitchTimer = useCallback(() => {
+    if (tabSwitchTimerRef.current !== null) {
+      window.clearTimeout(tabSwitchTimerRef.current);
+      tabSwitchTimerRef.current = null;
+    }
+    pendingTabRef.current = null;
+  }, []);
+
   const resetWorkspaceState = useCallback(() => {
     clearCrossTabTimer();
+    clearTabSwitchTimer();
     sprintAbortRef.current?.abort();
     sprintReqIdRef.current += 1;
     setCurrentUser(null);
@@ -562,7 +573,7 @@ export const App: React.FC = () => {
     paginatedTasksRef.current.resetStore();
     paginatedQuestionsRef.current.resetStore();
     meetingDataRef.current.resetStore();
-  }, [clearCrossTabTimer]);
+  }, [clearCrossTabTimer, clearTabSwitchTimer]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -576,8 +587,11 @@ export const App: React.FC = () => {
   }, [resetWorkspaceState, showErrorToast]);
 
   useEffect(() => {
-    return () => clearCrossTabTimer();
-  }, [clearCrossTabTimer]);
+    return () => {
+      clearCrossTabTimer();
+      clearTabSwitchTimer();
+    };
+  }, [clearCrossTabTimer, clearTabSwitchTimer]);
 
   const applyBootstrapPayload = useCallback(
     (boot: Awaited<ReturnType<typeof api.bootstrap>>, hintUserIdUsed: number | null) => {
@@ -680,17 +694,24 @@ export const App: React.FC = () => {
   const handleChangeTab = useCallback(
     (tab: 'tasks' | 'questions' | 'meeting') => {
       clearCrossTabTimer();
+      clearTabSwitchTimer();
       const prevTab = activeTabRef.current;
-      if (tab !== prevTab) {
-        playSound('tab');
-      }
-      prepareTabChange(tab);
-      setActiveTab(tab);
+      if (tab === prevTab) return;
+      playSound('tab');
+      pendingTabRef.current = tab;
       if (currentUserRef.current) {
         saveUserPreferences(currentUserRef.current.id, { activeTab: tab });
       }
+      // Laisser la tâche courante se terminer pour flusher le son Web Audio
+      // avant le montage synchrone des vues lourdes (ex. Tâches / Kanban).
+      tabSwitchTimerRef.current = window.setTimeout(() => {
+        tabSwitchTimerRef.current = null;
+        pendingTabRef.current = null;
+        prepareTabChange(tab);
+        setActiveTab(tab);
+      }, 0);
     },
-    [clearCrossTabTimer, prepareTabChange]
+    [clearCrossTabTimer, clearTabSwitchTimer, prepareTabChange]
   );
 
   // Bascule entre Tâches et Questions avant d'ouvrir la modale correspondante (sans jamais quitter la vue réunion)

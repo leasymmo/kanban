@@ -128,11 +128,7 @@ class SilkWaterSoundEngine {
 
     const handleUserGesture = () => {
       if (!this.enabled) return;
-      const ctx = this.ensureContext();
-      if (!ctx) return;
-      if ((ctx.state as string) !== 'running') {
-        this.wakeContext(ctx, true);
-      }
+      this.ensureContext(true);
     };
 
     const handleForeground = () => {
@@ -158,7 +154,7 @@ class SilkWaterSoundEngine {
     }
   }
 
-  private ensureContext(): AudioContext | null {
+  private ensureContext(playSilentPulse = false): AudioContext | null {
     if (typeof window === 'undefined') return null;
     const AudioCtx =
       window.AudioContext ||
@@ -204,7 +200,7 @@ class SilkWaterSoundEngine {
     }
 
     if ((this.ctx.state as string) !== 'running') {
-      this.wakeContext(this.ctx, false);
+      this.wakeContext(this.ctx, playSilentPulse);
     }
 
     return this.ctx;
@@ -219,8 +215,11 @@ class SilkWaterSoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
 
+    // Léger lookahead (10 ms) pour éviter que t0 ne soit déjà dépassé lors du flush vers le thread audio.
+    const lookaheadSec = 0.01;
+
     if ((ctx.state as string) === 'running') {
-      task(ctx, ctx.currentTime);
+      task(ctx, ctx.currentTime + lookaheadSec);
       return;
     }
 
@@ -231,8 +230,8 @@ class SilkWaterSoundEngine {
         if (!this.enabled || this.ctx !== ctx || this.isContextClosed(ctx)) return;
         if ((ctx.state as string) !== 'running') return;
         const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - requestedAt;
-        if (elapsed > 250) return;
-        task(ctx, ctx.currentTime);
+        if (elapsed > 1500) return;
+        task(ctx, ctx.currentTime + lookaheadSec);
       })
       .catch(() => {
         if (this.ctx === ctx && this.isContextClosed(ctx)) {
