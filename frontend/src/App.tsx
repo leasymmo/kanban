@@ -50,7 +50,7 @@ import { Navbar } from './components/Navbar';
 import { NotificationCenter } from './components/NotificationCenter';
 import { TasksTab } from './components/TasksTab';
 import { CrystalControlDock } from './components/dock/CrystalControlDock';
-import { DOCK_TAB_ORDER, usePrismTabStage } from './components/dock/dockMotion';
+import { usePrismTabStage } from './components/dock/dockMotion';
 import {
   playSound,
   resolveUserSoundPrefs,
@@ -682,9 +682,7 @@ export const App: React.FC = () => {
       clearCrossTabTimer();
       const prevTab = activeTabRef.current;
       if (tab !== prevTab) {
-        const dir: 1 | -1 =
-          DOCK_TAB_ORDER.indexOf(tab) > DOCK_TAB_ORDER.indexOf(prevTab) ? 1 : -1;
-        playSound('tab', { dir });
+        playSound('tab');
       }
       prepareTabChange(tab);
       setActiveTab(tab);

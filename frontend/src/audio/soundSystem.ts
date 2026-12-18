@@ -127,13 +127,11 @@ class SilkWaterSoundEngine {
     this.unlockListenersInstalled = true;
 
     const handleUserGesture = () => {
-      if (!this.enabled || !this.ctx) return;
-      if (this.isContextClosed(this.ctx)) {
-        this.resetContext();
-        return;
-      }
-      if ((this.ctx.state as string) !== 'running') {
-        this.wakeContext(this.ctx, true);
+      if (!this.enabled) return;
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      if ((ctx.state as string) !== 'running') {
+        this.wakeContext(ctx, true);
       }
     };
 
@@ -217,18 +215,47 @@ class SilkWaterSoundEngine {
     return freq * Math.pow(2, offset / 12);
   }
 
-  private scheduleTone(params: {
-    freq: number;
-    endFreq?: number;
-    attack?: number;
-    decay?: number;
-    gainVal?: number;
-    delay?: number;
-    lowpass?: number;
-    q?: number;
-  }): void {
+  private runWithRunningContext(task: (ctx: AudioContext, baseTime: number) => void): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
+
+    if ((ctx.state as string) === 'running') {
+      task(ctx, ctx.currentTime);
+      return;
+    }
+
+    const requestedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    void ctx
+      .resume()
+      .then(() => {
+        if (!this.enabled || this.ctx !== ctx || this.isContextClosed(ctx)) return;
+        if ((ctx.state as string) !== 'running') return;
+        const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - requestedAt;
+        if (elapsed > 250) return;
+        task(ctx, ctx.currentTime);
+      })
+      .catch(() => {
+        if (this.ctx === ctx && this.isContextClosed(ctx)) {
+          this.resetContext();
+        }
+      });
+  }
+
+  private scheduleTone(
+    ctx: AudioContext,
+    baseTime: number,
+    params: {
+      freq: number;
+      endFreq?: number;
+      attack?: number;
+      decay?: number;
+      gainVal?: number;
+      delay?: number;
+      lowpass?: number;
+      q?: number;
+    }
+  ): void {
+    if (!this.masterGain || this.isContextClosed(ctx)) return;
 
     const {
       freq,
@@ -241,7 +268,7 @@ class SilkWaterSoundEngine {
       q = 1.0,
     } = params;
 
-    const t0 = ctx.currentTime + delay;
+    const t0 = baseTime + delay;
     const osc = ctx.createOscillator();
     const lp = ctx.createBiquadFilter();
     const gain = ctx.createGain();
@@ -266,19 +293,27 @@ class SilkWaterSoundEngine {
 
     osc.start(t0);
     osc.stop(t0 + attack + decay + 0.025);
+    osc.onended = () => {
+      osc.disconnect();
+      lp.disconnect();
+      gain.disconnect();
+    };
   }
 
-  private scheduleNoise(params: {
-    filterType?: BiquadFilterType;
-    freq?: number;
-    endFreq?: number;
-    Q?: number;
-    duration?: number;
-    gainVal?: number;
-    delay?: number;
-  }): void {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+  private scheduleNoise(
+    ctx: AudioContext,
+    baseTime: number,
+    params: {
+      filterType?: BiquadFilterType;
+      freq?: number;
+      endFreq?: number;
+      Q?: number;
+      duration?: number;
+      gainVal?: number;
+      delay?: number;
+    }
+  ): void {
+    if (!this.masterGain || !this.noiseBuffer || this.isContextClosed(ctx)) return;
 
     const {
       filterType = 'lowpass',
@@ -290,7 +325,7 @@ class SilkWaterSoundEngine {
       delay = 0,
     } = params;
 
-    const t0 = ctx.currentTime + delay;
+    const t0 = baseTime + delay;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
@@ -327,149 +362,152 @@ class SilkWaterSoundEngine {
     if (now - (this.lastPlayedAt[cue] ?? 0) < minGap) return;
     this.lastPlayedAt[cue] = now;
 
-    if (!this.ensureContext()) return;
-
-    const dir = opts.dir ?? 1;
     const closing = Boolean(opts.closing);
 
-    switch (cue) {
-      case 'create':
-        this.scheduleTone({ freq: 440, endFreq: 587.33, attack: 0.01, decay: 0.11, gainVal: 0.24, lowpass: 1700 });
-        this.scheduleTone({ freq: 880, delay: 0.045, attack: 0.01, decay: 0.12, gainVal: 0.14, lowpass: 1800 });
-        break;
+    this.runWithRunningContext((ctx, baseTime) => {
+      switch (cue) {
+        case 'create':
+          this.scheduleTone(ctx, baseTime, { freq: 440, endFreq: 587.33, attack: 0.01, decay: 0.11, gainVal: 0.24, lowpass: 1700 });
+          this.scheduleTone(ctx, baseTime, { freq: 880, delay: 0.045, attack: 0.01, decay: 0.12, gainVal: 0.14, lowpass: 1800 });
+          break;
 
-      case 'update':
-        this.scheduleTone({ freq: 523.25, endFreq: 659.25, attack: 0.008, decay: 0.09, gainVal: 0.22, lowpass: 1650 });
-        break;
+        case 'update':
+          this.scheduleTone(ctx, baseTime, { freq: 523.25, endFreq: 659.25, attack: 0.008, decay: 0.09, gainVal: 0.22, lowpass: 1650 });
+          break;
 
-      case 'delete':
-        this.scheduleTone({ freq: 480, endFreq: 260, attack: 0.008, decay: 0.13, gainVal: 0.22, lowpass: 1200 });
-        this.scheduleNoise({ filterType: 'lowpass', freq: 950, endFreq: 350, duration: 0.09, gainVal: 0.07 });
-        break;
+        case 'delete':
+          this.scheduleTone(ctx, baseTime, { freq: 480, endFreq: 260, attack: 0.008, decay: 0.13, gainVal: 0.22, lowpass: 1200 });
+          this.scheduleNoise(ctx, baseTime, { filterType: 'lowpass', freq: 950, endFreq: 350, duration: 0.09, gainVal: 0.07 });
+          break;
 
-      case 'subtask': {
-        if (closing) {
-          this.scheduleTone({ freq: 440, endFreq: 340, attack: 0.008, decay: 0.075, gainVal: 0.15, lowpass: 1300 });
-        } else {
-          const p = typeof opts.progress === 'number' ? Math.max(0.1, Math.min(1, opts.progress)) : 0.5;
-          const idx = Math.min(3, Math.max(0, Math.round(p * 4) - 1));
-          const targetFreq = PENTA_HZ[idx];
-          this.scheduleTone({ freq: targetFreq * 0.85, endFreq: targetFreq, attack: 0.008, decay: 0.095, gainVal: 0.24, lowpass: 1750 });
-          if (idx === 3 && p >= 0.99) {
-            this.scheduleTone({ freq: 1046.5, delay: 0.055, attack: 0.01, decay: 0.15, gainVal: 0.15, lowpass: 1850 });
+        case 'subtask': {
+          if (closing) {
+            this.scheduleTone(ctx, baseTime, { freq: 440, endFreq: 340, attack: 0.008, decay: 0.075, gainVal: 0.15, lowpass: 1300 });
+          } else {
+            const p = typeof opts.progress === 'number' ? Math.max(0.1, Math.min(1, opts.progress)) : 0.5;
+            const idx = Math.min(3, Math.max(0, Math.round(p * 4) - 1));
+            const targetFreq = PENTA_HZ[idx];
+            this.scheduleTone(ctx, baseTime, { freq: targetFreq * 0.85, endFreq: targetFreq, attack: 0.008, decay: 0.095, gainVal: 0.24, lowpass: 1750 });
+            if (idx === 3 && p >= 0.99) {
+              this.scheduleTone(ctx, baseTime, { freq: 1046.5, delay: 0.055, attack: 0.01, decay: 0.15, gainVal: 0.15, lowpass: 1850 });
+            }
           }
+          break;
         }
-        break;
-      }
 
-      case 'done':
-        this.scheduleTone({ freq: 523.25, attack: 0.012, decay: 0.16, gainVal: 0.24, lowpass: 1650 });
-        this.scheduleTone({ freq: 659.25, delay: 0.06, attack: 0.012, decay: 0.18, gainVal: 0.22, lowpass: 1750 });
-        this.scheduleTone({ freq: 783.99, delay: 0.12, attack: 0.012, decay: 0.2, gainVal: 0.18, lowpass: 1850 });
-        break;
+        case 'done':
+          this.scheduleTone(ctx, baseTime, { freq: 523.25, attack: 0.012, decay: 0.16, gainVal: 0.24, lowpass: 1650 });
+          this.scheduleTone(ctx, baseTime, { freq: 659.25, delay: 0.06, attack: 0.012, decay: 0.18, gainVal: 0.22, lowpass: 1750 });
+          this.scheduleTone(ctx, baseTime, { freq: 783.99, delay: 0.12, attack: 0.012, decay: 0.2, gainVal: 0.18, lowpass: 1850 });
+          break;
 
-      case 'kanban':
-        this.scheduleTone({ freq: this.vary(340, 0.5), endFreq: 420, attack: 0.008, decay: 0.075, gainVal: 0.2, lowpass: 1400 });
-        break;
+        case 'kanban':
+          this.scheduleTone(ctx, baseTime, { freq: this.vary(340, 0.5), endFreq: 420, attack: 0.008, decay: 0.075, gainVal: 0.2, lowpass: 1400 });
+          break;
 
-      case 'blocked':
-        this.scheduleTone({ freq: 293.66, attack: 0.01, decay: 0.08, gainVal: 0.22, lowpass: 1100 });
-        this.scheduleTone({ freq: 261.63, delay: 0.07, attack: 0.01, decay: 0.1, gainVal: 0.2, lowpass: 950 });
-        break;
+        case 'blocked':
+          this.scheduleTone(ctx, baseTime, { freq: 293.66, attack: 0.01, decay: 0.08, gainVal: 0.22, lowpass: 1100 });
+          this.scheduleTone(ctx, baseTime, { freq: 261.63, delay: 0.07, attack: 0.01, decay: 0.1, gainVal: 0.2, lowpass: 950 });
+          break;
 
-      case 'star':
-        if (closing) {
-          this.scheduleTone({ freq: 784, endFreq: 587, attack: 0.006, decay: 0.075, gainVal: 0.13, lowpass: 1500 });
-        } else {
-          this.scheduleTone({ freq: 880, endFreq: 1046.5, attack: 0.006, decay: 0.085, gainVal: 0.15, lowpass: 1850 });
+        case 'star':
+          if (closing) {
+            this.scheduleTone(ctx, baseTime, { freq: 784, endFreq: 587, attack: 0.006, decay: 0.075, gainVal: 0.13, lowpass: 1500 });
+          } else {
+            this.scheduleTone(ctx, baseTime, { freq: 880, endFreq: 1046.5, attack: 0.006, decay: 0.085, gainVal: 0.15, lowpass: 1850 });
+          }
+          break;
+
+        case 'decide':
+          this.scheduleTone(ctx, baseTime, { freq: 440, attack: 0.01, decay: 0.15, gainVal: 0.24, lowpass: 1600 });
+          this.scheduleTone(ctx, baseTime, { freq: 659.25, delay: 0.05, attack: 0.012, decay: 0.18, gainVal: 0.22, lowpass: 1700 });
+          break;
+
+        case 'modalOpen':
+          this.scheduleTone(ctx, baseTime, {
+            freq: closing ? 480 : 360,
+            endFreq: closing ? 340 : 480,
+            attack: 0.012,
+            decay: 0.1,
+            gainVal: 0.14,
+            lowpass: 1400,
+          });
+          break;
+
+        case 'tab': {
+          // Son unique et aligné pour tout changement d'onglet (Tâches / Questions / Vue Réunion),
+          // indépendamment du sens gauche/droite ; seule l'ouverture vers le haut (up) reste distincte.
+          const isUp = Boolean(opts.up);
+          const startFreq = isUp ? 300 : 260;
+          const endFreq = isUp ? 780 : 640;
+          this.scheduleTone(ctx, baseTime, {
+            freq: startFreq,
+            endFreq,
+            attack: 0.005,
+            decay: 0.06,
+            gainVal: 0.25,
+            lowpass: 1400,
+            q: 3.2,
+          });
+          this.scheduleTone(ctx, baseTime, {
+            freq: endFreq,
+            attack: 0.004,
+            decay: 0.065,
+            gainVal: 0.12,
+            delay: 0.042,
+            lowpass: 1850,
+          });
+          break;
         }
-        break;
 
-      case 'decide':
-        this.scheduleTone({ freq: 440, attack: 0.01, decay: 0.15, gainVal: 0.24, lowpass: 1600 });
-        this.scheduleTone({ freq: 659.25, delay: 0.05, attack: 0.012, decay: 0.18, gainVal: 0.22, lowpass: 1700 });
-        break;
+        case 'dockOpen':
+          this.scheduleTone(ctx, baseTime, { freq: 523.25, endFreq: 659.25, attack: 0.012, decay: 0.11, gainVal: 0.15, lowpass: 1500 });
+          break;
 
-      case 'modalOpen':
-        this.scheduleTone({
-          freq: closing ? 480 : 360,
-          endFreq: closing ? 340 : 480,
-          attack: 0.012,
-          decay: 0.1,
-          gainVal: 0.14,
-          lowpass: 1400,
-        });
-        break;
+        case 'dockClose':
+          this.scheduleTone(ctx, baseTime, { freq: 587.33, endFreq: 440, attack: 0.01, decay: 0.09, gainVal: 0.12, lowpass: 1200 });
+          break;
 
-      case 'tab': {
-        const isUp = Boolean(opts.up);
-        const startFreq = isUp ? 300 : dir > 0 ? 260 : 480;
-        const endFreq = isUp ? 780 : dir > 0 ? 640 : 290;
-        this.scheduleTone({
-          freq: startFreq,
-          endFreq,
-          attack: 0.005,
-          decay: 0.06,
-          gainVal: 0.25,
-          lowpass: 1400,
-          q: 3.2,
-        });
-        this.scheduleTone({
-          freq: endFreq,
-          attack: 0.004,
-          decay: 0.065,
-          gainVal: 0.12,
-          delay: 0.042,
-          lowpass: 1850,
-        });
-        break;
+        case 'dockScrub':
+          this.scheduleTone(ctx, baseTime, { freq: this.vary(1180, 0.3), attack: 0.008, decay: 0.032, gainVal: 0.055, lowpass: 1600 });
+          break;
+
+        case 'swipeArm':
+          this.scheduleNoise(ctx, baseTime, { filterType: 'bandpass', freq: 1100, Q: 3.5, duration: 0.018, gainVal: 0.06 });
+          this.scheduleTone(ctx, baseTime, { freq: 520, endFreq: 680, attack: 0.003, decay: 0.022, gainVal: 0.08, lowpass: 1500 });
+          break;
+
+        case 'boundary':
+          this.scheduleTone(ctx, baseTime, { freq: 160, endFreq: 130, attack: 0.008, decay: 0.07, gainVal: 0.14, lowpass: 650 });
+          break;
+
+        case 'voiceStart':
+          this.scheduleTone(ctx, baseTime, { freq: 349.23, endFreq: 440, attack: 0.016, decay: 0.15, gainVal: 0.17, lowpass: 1500 });
+          break;
+
+        case 'voiceSuccess':
+          this.scheduleTone(ctx, baseTime, { freq: 440, attack: 0.012, decay: 0.16, gainVal: 0.15, lowpass: 1600 });
+          this.scheduleTone(ctx, baseTime, { freq: 554.37, delay: 0.08, attack: 0.012, decay: 0.2, gainVal: 0.16, lowpass: 1600 });
+          break;
+
+        case 'voiceCancel':
+          this.scheduleTone(ctx, baseTime, { freq: 392, endFreq: 293.66, attack: 0.01, decay: 0.13, gainVal: 0.12, lowpass: 1100 });
+          break;
+
+        case 'error':
+          this.scheduleTone(ctx, baseTime, { freq: 220, endFreq: 175, attack: 0.01, decay: 0.11, gainVal: 0.24, lowpass: 850 });
+          this.scheduleTone(ctx, baseTime, { freq: 196, endFreq: 155, delay: 0.09, attack: 0.01, decay: 0.12, gainVal: 0.2, lowpass: 750 });
+          break;
       }
-
-      case 'dockOpen':
-        this.scheduleTone({ freq: 523.25, endFreq: 659.25, attack: 0.012, decay: 0.11, gainVal: 0.15, lowpass: 1500 });
-        break;
-
-      case 'dockClose':
-        this.scheduleTone({ freq: 587.33, endFreq: 440, attack: 0.01, decay: 0.09, gainVal: 0.12, lowpass: 1200 });
-        break;
-
-      case 'dockScrub':
-        this.scheduleTone({ freq: this.vary(1180, 0.3), attack: 0.008, decay: 0.032, gainVal: 0.055, lowpass: 1600 });
-        break;
-
-      case 'swipeArm':
-        this.scheduleNoise({ filterType: 'bandpass', freq: 1100, Q: 3.5, duration: 0.018, gainVal: 0.06 });
-        this.scheduleTone({ freq: 520, endFreq: 680, attack: 0.003, decay: 0.022, gainVal: 0.08, lowpass: 1500 });
-        break;
-
-      case 'boundary':
-        this.scheduleTone({ freq: 160, endFreq: 130, attack: 0.008, decay: 0.07, gainVal: 0.14, lowpass: 650 });
-        break;
-
-      case 'voiceStart':
-        this.scheduleTone({ freq: 349.23, endFreq: 440, attack: 0.016, decay: 0.15, gainVal: 0.17, lowpass: 1500 });
-        break;
-
-      case 'voiceSuccess':
-        this.scheduleTone({ freq: 440, attack: 0.012, decay: 0.16, gainVal: 0.15, lowpass: 1600 });
-        this.scheduleTone({ freq: 554.37, delay: 0.08, attack: 0.012, decay: 0.2, gainVal: 0.16, lowpass: 1600 });
-        break;
-
-      case 'voiceCancel':
-        this.scheduleTone({ freq: 392, endFreq: 293.66, attack: 0.01, decay: 0.13, gainVal: 0.12, lowpass: 1100 });
-        break;
-
-      case 'error':
-        this.scheduleTone({ freq: 220, endFreq: 175, attack: 0.01, decay: 0.11, gainVal: 0.24, lowpass: 850 });
-        this.scheduleTone({ freq: 196, endFreq: 155, delay: 0.09, attack: 0.01, decay: 0.12, gainVal: 0.2, lowpass: 750 });
-        break;
-    }
+    });
   }
 
   public playPreviewSample(): void {
     if (!this.enabled) return;
-    this.scheduleTone({ freq: 523.25, endFreq: 659.25, attack: 0.01, decay: 0.1, gainVal: 0.22, lowpass: 1700 });
-    this.scheduleTone({ freq: 783.99, delay: 0.08, attack: 0.01, decay: 0.15, gainVal: 0.2, lowpass: 1800 });
+    this.runWithRunningContext((ctx, baseTime) => {
+      this.scheduleTone(ctx, baseTime, { freq: 523.25, endFreq: 659.25, attack: 0.01, decay: 0.1, gainVal: 0.22, lowpass: 1700 });
+      this.scheduleTone(ctx, baseTime, { freq: 783.99, delay: 0.08, attack: 0.01, decay: 0.15, gainVal: 0.2, lowpass: 1800 });
+    });
   }
 }
 
